@@ -65,6 +65,44 @@ impl Ledger {
         }
     }
 
+    /// Replace the book with a saved portfolio (cash, positions, marks and event exposure), so a
+    /// restarted engine carries on from where it stopped. Realized PnL and fee totals restart at 0.
+    pub fn restore(&mut self, snap: &PortfolioSnapshot) {
+        self.cash = snap.cash;
+        self.positions.clear();
+        self.marks.clear();
+        self.event_exposure.clear();
+        for p in &snap.positions {
+            if !(p.quantity.is_finite() && p.quantity != 0.0) {
+                continue;
+            }
+            self.positions.insert(
+                p.symbol.clone(),
+                LedgerPosition {
+                    quantity: p.quantity,
+                    avg_price: p.avg_price,
+                },
+            );
+            let denom = p.quantity * p.market_price;
+            let fx = if denom.abs() > 0.0 && (p.market_value / denom).is_finite() {
+                p.market_value / denom
+            } else {
+                1.0
+            };
+            self.marks.insert(
+                p.symbol.clone(),
+                Mark {
+                    price: p.market_price,
+                    fx,
+                },
+            );
+        }
+        for e in &snap.event_exposure {
+            self.event_exposure
+                .insert((e.event_id, e.symbol.clone()), e.quantity);
+        }
+    }
+
     /// Cash in the base currency.
     pub fn cash(&self) -> f64 {
         self.cash

@@ -179,6 +179,7 @@ pub struct Pipeline {
     journal_failures: AtomicU32,
     stage_errors: AtomicU64,
     outcomes: Mutex<crate::outcomes::OutcomeTracker>,
+    dashboard_assets: std::sync::OnceLock<Vec<crate::dashboard::AssetInfo>>,
 }
 
 fn mode_value(m: TradingMode) -> f64 {
@@ -235,6 +236,7 @@ impl Pipeline {
             journal_failures: AtomicU32::new(0),
             stage_errors: AtomicU64::new(0),
             outcomes: Mutex::new(crate::outcomes::OutcomeTracker::new(outcomes_cfg)),
+            dashboard_assets: std::sync::OnceLock::new(),
         };
         if pipeline.kill.is_active() {
             pipeline.set_risk_mode(TradingMode::Halted, "KILL file present at start-up");
@@ -269,6 +271,21 @@ impl Pipeline {
         self.risk.mode()
     }
     /// Portfolio snapshot taken by the most recent housekeeping pass.
+    /// Names and classes of the tradeable assets, for the dashboard. Set once at start-up.
+    pub fn set_dashboard_assets(&self, assets: Vec<crate::dashboard::AssetInfo>) {
+        let _ = self.dashboard_assets.set(assets);
+    }
+
+    /// See [`Pipeline::set_dashboard_assets`]; empty if never set.
+    pub fn dashboard_assets(&self) -> &[crate::dashboard::AssetInfo] {
+        self.dashboard_assets.get().map_or(&[], Vec::as_slice)
+    }
+
+    /// The live market data cache the feeds write to.
+    pub fn market_data(&self) -> &InMemoryMarketData {
+        &self.market_data
+    }
+
     pub fn latest_snapshot(&self) -> Option<PortfolioSnapshot> {
         self.state
             .lock()

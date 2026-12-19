@@ -6,6 +6,7 @@
 //! [`Pipeline::run_replay`].
 
 pub mod config;
+pub mod dashboard;
 pub mod journal;
 pub mod killswitch;
 pub mod live;
@@ -21,7 +22,8 @@ pub mod trace;
 pub use config::{
     LogNotifierConfig, NotifierConfig, PlatformConfig, TelegramConfig, WebhookConfig,
 };
-pub use journal::{ChainError, Journal, JournalEntry, Trace};
+pub use dashboard::AssetInfo;
+pub use journal::{ChainError, EquityBucket, Journal, JournalEntry, Trace};
 pub use killswitch::KillSwitch;
 pub use metrics::Metrics;
 pub use notify::{build_notifiers, LogNotifier, Notifier, TelegramNotifier, WebhookNotifier};

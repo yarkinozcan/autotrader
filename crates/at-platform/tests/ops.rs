@@ -283,3 +283,79 @@ fn _assert_pipeline_is_shareable(p: &Pipeline) {
     fn is_send_sync<T: Send + Sync>(_: &T) {}
     is_send_sync(p);
 }
+
+#[tokio::test]
+async fn dashboard_page_and_data_endpoints() {
+    let h = harness();
+    h.pipeline
+        .set_dashboard_assets(vec![at_platform::AssetInfo {
+            symbol: "BTCTRY".into(),
+            name: "Bitcoin".into(),
+            class: "crypto".into(),
+            venue: "crypto".into(),
+            currency: "TRY".into(),
+        }]);
+    h.item("healthy");
+    h.pipeline.tick().await;
+    let app = router_with_token(h.pipeline.clone(), None);
+
+    let (code, body, ct) = call(&app, Method::GET, "/", None, None).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(ct.unwrap().starts_with("text/html"));
+    assert!(body.contains("Autotrader"));
+
+    let (code, body, _) = call(&app, Method::GET, "/api/summary", None, None).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let s = json(&body);
+    assert_eq!(s["has_portfolio"], true);
+    assert!(s["equity"].as_f64().unwrap() > 0.0);
+    let labels: Vec<_> = s["pnl"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["label"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(labels, ["24 hours", "7 days", "30 days", "Since start"]);
+    assert_eq!(s["activity_24h"]["fills"], 1);
+
+    let (code, body, _) = call(&app, Method::GET, "/api/equity?range=1d", None, None).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(!json(&body).as_array().unwrap().is_empty());
+    let (code, _, _) = call(&app, Method::GET, "/api/equity?range=5y", None, None).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+
+    let (code, body, _) = call(&app, Method::GET, "/api/news", None, None).await;
+    assert_eq!(code, StatusCode::OK);
+    let news = json(&body);
+    assert_eq!(news[0]["title"], "healthy");
+    assert_eq!(news[0]["ideas"][0]["symbol"], "BTCTRY");
+
+    let (code, body, _) = call(&app, Method::GET, "/api/trades", None, None).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(json(&body).as_array().unwrap().len(), 1);
+
+    let (code, body, _) = call(&app, Method::GET, "/api/markets", None, None).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(json(&body)[0]["name"], "Bitcoin");
+}
+
+#[tokio::test]
+async fn dashboard_refuses_foreign_host_names_without_a_token() {
+    let h = harness();
+    let app = router_with_token(h.pipeline.clone(), None);
+    for (host, ok) in [
+        ("127.0.0.1:9184", true),
+        ("localhost:9184", true),
+        ("[::1]:9184", true),
+        ("evil.example:9184", false),
+        ("127.0.0.1.evil.example", false),
+    ] {
+        let req = Request::builder()
+            .uri("/api/summary")
+            .header(header::HOST, host)
+            .body(Body::empty())
+            .unwrap();
+        let code = app.clone().oneshot(req).await.unwrap().status();
+        assert_eq!(code == StatusCode::OK, ok, "{host}: {code}");
+    }
+}

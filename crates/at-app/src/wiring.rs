@@ -24,6 +24,7 @@ pub struct System {
     pub pipeline: Arc<Pipeline>,
     pub verifier: Arc<VerificationEngine>,
     pub executor: Arc<ExecutionEngine>,
+    pub paper_broker: Arc<PaperBroker>,
     pub risk: Arc<RiskEngine>,
     pub universe: Arc<AssetUniverse>,
     pub market_data: Arc<InMemoryMarketData>,
@@ -98,13 +99,14 @@ pub fn build(
 
     // Paper trading only: no live adapter exists in this build. The execution engine's live
     // lock would refuse one anyway unless both the config and the environment acknowledge it.
-    let paper: Arc<dyn BrokerAdapter> = Arc::new(PaperBroker::new(
+    let paper_broker = Arc::new(PaperBroker::new(
         cfg.execution.paper.clone(),
         universe.clone(),
         md_dyn.clone(),
         calendar.clone(),
         clock.clone(),
     ));
+    let paper: Arc<dyn BrokerAdapter> = paper_broker.clone();
     let executor = Arc::new(
         ExecutionEngine::new(
             cfg.execution.clone(),
@@ -143,10 +145,27 @@ pub fn build(
     };
     let pipeline =
         Arc::new(Pipeline::new(parts, cfg.platform.clone()).context("building pipeline")?);
+    pipeline.set_dashboard_assets(
+        universe
+            .iter()
+            .map(|a| at_platform::AssetInfo {
+                symbol: a.symbol.clone(),
+                name: if a.name.is_empty() {
+                    a.symbol.clone()
+                } else {
+                    a.name.clone()
+                },
+                class: snake(&a.class),
+                venue: snake(&a.venue),
+                currency: a.currency.clone(),
+            })
+            .collect(),
+    );
     Ok(System {
         pipeline,
         verifier,
         executor,
+        paper_broker,
         risk,
         universe,
         market_data: md,
@@ -179,4 +198,49 @@ pub fn save_credibility(system: &System, path: &std::path::Path) -> anyhow::Resu
         .with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
     Ok(())
+}
+
+/// Continue from the last saved portfolio in the journal, if there is one: cash, holdings and
+/// their marks go back into the ledger, the paper broker and the risk engine. Returns the
+/// restored snapshot. Open orders at shutdown are not restored (they are simply dropped).
+pub async fn restore_portfolio(
+    system: &System,
+) -> anyhow::Result<Option<at_core::PortfolioSnapshot>> {
+    let last = system.pipeline.journal().tail(Some("snapshot"), 1)?;
+    let Some(entry) = last.into_iter().next() else {
+        return Ok(None);
+    };
+    let at_core::PipelineMessage::Snapshot(snap) = entry.message()? else {
+        anyhow::bail!("journal entry {} is not a snapshot", entry.seq);
+    };
+    anyhow::ensure!(
+        snap.base_currency == system.universe.base_currency(),
+        "saved portfolio is in {}, but the config's base currency is {}",
+        snap.base_currency,
+        system.universe.base_currency()
+    );
+    for p in &snap.positions {
+        anyhow::ensure!(
+            system.universe.get(&p.symbol).is_some(),
+            "saved portfolio holds {} which is no longer in the universe; add it back or start a fresh data_dir",
+            p.symbol
+        );
+    }
+    system.executor.restore_portfolio(&snap).await?;
+    let holdings: Vec<(String, f64)> = snap
+        .positions
+        .iter()
+        .map(|p| (p.symbol.clone(), p.quantity))
+        .collect();
+    system.paper_broker.restore(snap.cash, &holdings);
+    let _ = system.risk.on_snapshot(&snap);
+    Ok(Some(snap))
+}
+
+/// The snake_case name serde gives an enum value ("bist_equity").
+fn snake<T: serde::Serialize>(v: &T) -> String {
+    serde_json::to_value(v)
+        .ok()
+        .and_then(|j| j.as_str().map(String::from))
+        .unwrap_or_default()
 }

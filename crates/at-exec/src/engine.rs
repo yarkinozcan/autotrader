@@ -221,6 +221,20 @@ impl ExecutionEngine {
         })
     }
 
+    /// Carry on from a saved portfolio after a restart: the ledger takes the snapshot's cash,
+    /// positions, marks and event exposure. Refused once the engine has seen any order, so it can
+    /// only be used at start-up. The broker must be restored to match (see
+    /// [`crate::PaperBroker::restore`]), or reconciliation will report a mismatch.
+    pub async fn restore_portfolio(&self, snap: &PortfolioSnapshot) -> anyhow::Result<()> {
+        let mut st = self.state.lock().await;
+        anyhow::ensure!(
+            st.orders.is_empty() && st.intents.is_empty(),
+            "portfolio can only be restored before trading starts"
+        );
+        st.ledger.restore(snap);
+        Ok(())
+    }
+
     /// The configuration in force.
     pub fn config(&self) -> &ExecConfig {
         &self.cfg

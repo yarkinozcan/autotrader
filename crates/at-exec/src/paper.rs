@@ -133,6 +133,17 @@ impl PaperBroker {
         self.lock().positions.get(symbol).copied().unwrap_or(0.0)
     }
 
+    /// Restore cash and holdings from a saved portfolio (open orders are not restored).
+    pub fn restore(&self, cash: f64, positions: &[(String, f64)]) {
+        let mut st = self.lock();
+        st.cash = cash;
+        st.positions = positions
+            .iter()
+            .filter(|(_, q)| *q != 0.0)
+            .cloned()
+            .collect();
+    }
+
     /// Test hook: overwrite the broker's cash, e.g. to provoke a reconciliation mismatch.
     pub fn force_cash(&self, cash: f64) {
         self.lock().cash = cash;

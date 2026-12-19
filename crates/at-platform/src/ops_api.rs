@@ -46,8 +46,8 @@ const MAX_JOURNAL_LIMIT: usize = 1_000;
 const MAX_REASON_CHARS: usize = 200;
 
 #[derive(Clone)]
-struct AppState {
-    pipeline: Arc<Pipeline>,
+pub(crate) struct AppState {
+    pub(crate) pipeline: Arc<Pipeline>,
     token: Option<Arc<str>>,
 }
 
@@ -82,6 +82,12 @@ pub fn router_with_token(pipeline: Arc<Pipeline>, token: Option<String>) -> Rout
         .route("/trace/{id}", get(trace))
         .route("/journal", get(journal))
         .route("/halt", post(halt))
+        .route("/", get(crate::dashboard::page))
+        .route("/api/summary", get(crate::dashboard::summary))
+        .route("/api/equity", get(crate::dashboard::equity))
+        .route("/api/news", get(crate::dashboard::news))
+        .route("/api/trades", get(crate::dashboard::trades))
+        .route("/api/markets", get(crate::dashboard::markets))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route("/health", get(health))
@@ -124,7 +130,34 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// Without a token the API is for this computer only: refuse requests addressed to any other host
+/// name, so a web page cannot read the portfolio through DNS rebinding.
+fn host_is_loopback(req: &Request) -> bool {
+    let Some(host) = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+    else {
+        return true; // HTTP/1.0 or a test request without a Host header
+    };
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host.rsplit_once(':').map_or(host, |(n, _)| n)
+    };
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1"
+    )
+}
+
 async fn require_token(State(st): State<AppState>, req: Request, next: Next) -> Response {
+    if st.token.is_none() && !host_is_loopback(&req) {
+        return err(
+            StatusCode::FORBIDDEN,
+            "this API only answers requests addressed to this computer",
+        );
+    }
     if let Some(expected) = &st.token {
         let ok = req
             .headers()

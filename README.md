@@ -118,3 +118,18 @@ examples in `config/live-paper.toml`. To start a source over, delete its line fr
   `delayed_venues = ["bist"]` the paper broker fills a BIST order only at the first price from
   after the order, so fills come ~15 minutes late but are never on a price the app couldn't
   have acted on. For real time, a licensed source (Matriks, a broker API) is needed.
+
+## Desktop app (Windows)
+
+The `windows/` folder holds the launcher. Copy its files next to `autotrader-new.zip` (the folder
+that contains the `autotrader` source folder) and double-click `install.bat` once:
+
+* The engine starts hidden when you log in, and restarts itself if it stops (`engine.ps1`).
+* A new `autotrader-new.zip` is unpacked and built automatically on the next start
+  (`update-now.bat` restarts right away). A failed build keeps the previous version.
+* The **Autotrader** desktop icon opens the dashboard (http://127.0.0.1:9184/) in its own window:
+  balance, 24 h / 7 d / 30 d / total profit or loss, holdings, allocation, prices, the news feed
+  with each story's trust level and trade ideas, and recent trades.
+* The play-money portfolio carries over restarts (restored from the last journaled snapshot).
+* Logs are in `logs\`. `resume-trading.bat` lifts a "Stop trading"; `uninstall.bat` removes
+  autostart and the icon (data is kept).

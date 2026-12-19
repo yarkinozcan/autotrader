@@ -175,6 +175,17 @@ async fn run(path: &Path) -> anyhow::Result<()> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let system = build(&cfg, clock, default_http()?, None)?;
     tracing::info!(journal = %system.journal_path.display(), "starting paper trading");
+    match at_app::restore_portfolio(&system).await {
+        Ok(Some(s)) => tracing::info!(
+            equity = s.equity,
+            cash = s.cash,
+            holdings = s.positions.len(),
+            saved_at = %s.at,
+            "continuing from the saved portfolio"
+        ),
+        Ok(None) => tracing::info!("no saved portfolio: starting with the configured cash"),
+        Err(e) => anyhow::bail!("could not restore the saved portfolio: {e:#}"),
+    }
     let cred_path = at_app::credibility_path(&cfg);
     match at_app::load_credibility(&system, &cred_path) {
         Ok(n) => {

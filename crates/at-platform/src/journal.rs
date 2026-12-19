@@ -64,6 +64,25 @@ CREATE TRIGGER IF NOT EXISTS journal_keys_no_delete BEFORE DELETE ON journal_key
 
 const SELECT_ENTRY: &str = "SELECT seq, at, kind, id, payload, prev_hash, hash FROM journal";
 
+/// Time resolution for [`Journal::equity_series`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquityBucket {
+    Minute,
+    Hour,
+    Day,
+}
+
+impl EquityBucket {
+    /// Length of the RFC 3339 prefix that identifies one bucket ("2026-12-19T17:48" = 16).
+    fn prefix_len(self) -> i64 {
+        match self {
+            EquityBucket::Minute => 16,
+            EquityBucket::Hour => 13,
+            EquityBucket::Day => 10,
+        }
+    }
+}
+
 /// One journal row.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct JournalEntry {
@@ -145,6 +164,10 @@ impl std::fmt::Debug for Journal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Journal").finish_non_exhaustive()
     }
+}
+
+fn parse_ts(s: &str) -> anyhow::Result<Timestamp> {
+    Ok(DateTime::parse_from_rfc3339(s)?.with_timezone(&Utc))
 }
 
 fn fmt_ts(t: Timestamp) -> String {
@@ -447,6 +470,95 @@ impl Journal {
             .collect::<Result<_, _>>()?;
         out.reverse();
         Ok(out)
+    }
+
+    /// Portfolio value over time: `(at, equity, cash)` of the last snapshot in each time bucket
+    /// since `since`, ascending. `bucket` sets the resolution: [`EquityBucket::Minute`],
+    /// `Hour` or `Day`. Reads only the two numbers, not whole snapshots.
+    pub fn equity_series(
+        &self,
+        since: Timestamp,
+        bucket: EquityBucket,
+    ) -> anyhow::Result<Vec<(Timestamp, f64, f64)>> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(
+            "SELECT at, json_extract(payload, '$.data.equity'), json_extract(payload, '$.data.cash') \
+             FROM journal WHERE seq IN ( \
+               SELECT max(seq) FROM journal WHERE kind = 'snapshot' AND at >= ?1 \
+               GROUP BY substr(at, 1, ?2)) \
+             ORDER BY seq ASC",
+        )?;
+        let rows = stmt.query_map(params![fmt_ts(since), bucket.prefix_len()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<f64>>(1)?,
+                r.get::<_, Option<f64>>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (at, equity, cash) = row?;
+            if let (Ok(at), Some(e), Some(c)) = (parse_ts(&at), equity, cash) {
+                out.push((at, e, c));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Equity of the last snapshot at or before `at`, or (if the journal is younger than that)
+    /// of the first snapshot ever. The flag is true when it is the latter.
+    pub fn equity_at(&self, at: Timestamp) -> anyhow::Result<Option<(Timestamp, f64, bool)>> {
+        let conn = self.lock()?;
+        let one = |sql: &str, arg: Option<String>| -> anyhow::Result<Option<(String, f64)>> {
+            let mut stmt = conn.prepare(sql)?;
+            let mut rows = match &arg {
+                Some(a) => stmt.query(params![a])?,
+                None => stmt.query([])?,
+            };
+            Ok(match rows.next()? {
+                Some(r) => r
+                    .get::<_, Option<f64>>(1)?
+                    .map(|e| (r.get::<_, String>(0).unwrap_or_default(), e)),
+                None => None,
+            })
+        };
+        let before = one(
+            "SELECT at, json_extract(payload, '$.data.equity') FROM journal \
+             WHERE kind = 'snapshot' AND at <= ?1 ORDER BY seq DESC LIMIT 1",
+            Some(fmt_ts(at)),
+        )?;
+        let (row, first) = match before {
+            Some(r) => (Some(r), false),
+            None => (
+                one(
+                    "SELECT at, json_extract(payload, '$.data.equity') FROM journal \
+                     WHERE kind = 'snapshot' ORDER BY seq ASC LIMIT 1",
+                    None,
+                )?,
+                true,
+            ),
+        };
+        Ok(row.and_then(|(t, e)| parse_ts(&t).ok().map(|t| (t, e, first))))
+    }
+
+    /// How many entries of each kind were journaled since `since`, plus how many risk decisions
+    /// approved (fully or modified) a trade.
+    pub fn activity_since(&self, since: Timestamp) -> anyhow::Result<(BTreeMap<String, i64>, i64)> {
+        let conn = self.lock()?;
+        let mut stmt =
+            conn.prepare("SELECT kind, count(*) FROM journal WHERE at >= ?1 GROUP BY kind")?;
+        let counts = stmt
+            .query_map(params![fmt_ts(since)], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            })?
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let approved: i64 = conn.query_row(
+            "SELECT count(*) FROM journal WHERE kind = 'risk_decision' AND at >= ?1 \
+             AND json_extract(payload, '$.data.verdict') IN ('approved', 'modified')",
+            params![fmt_ts(since)],
+            |r| r.get(0),
+        )?;
+        Ok((counts, approved))
     }
 
     /// Recompute the hash chain and the key index. Returns the number of entries verified.
