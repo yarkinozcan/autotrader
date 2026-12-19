@@ -13,7 +13,7 @@ use at_core::{
 use at_exec::{ExecutionEngine, PaperBroker, StandardCalendar};
 use at_ingest::{build_feeds, build_sources};
 use at_platform::{Journal, Pipeline, PipelineParts};
-use at_reason::{build_llm, ReasoningEngine};
+use at_reason::{build_llm, LlmProvider, ReasoningEngine};
 use at_risk::RiskEngine;
 use at_verify::VerificationEngine;
 
@@ -34,6 +34,20 @@ pub fn default_http() -> anyhow::Result<Arc<dyn HttpClient>> {
         Duration::from_secs(20),
         "autotrader/0.1 (paper trading)",
     )?))
+}
+
+/// HTTP client for the LLM: a local model needs a much longer timeout than web requests.
+pub fn llm_http(
+    cfg: &AppConfig,
+    http: &Arc<dyn HttpClient>,
+) -> anyhow::Result<Arc<dyn HttpClient>> {
+    Ok(match cfg.reasoning.llm.provider {
+        LlmProvider::Ollama => Arc::new(ReqwestHttp::new(
+            Duration::from_secs(cfg.reasoning.llm.ollama_timeout_secs),
+            "autotrader/0.1 (paper trading)",
+        )?),
+        _ => http.clone(),
+    })
 }
 
 /// Build the whole system. `journal_override` replaces the configured journal path.
@@ -59,7 +73,8 @@ pub fn build(
     );
 
     let graph = cfg.load_graph(&universe)?;
-    let llm = build_llm(&cfg.reasoning.llm, http.clone()).context("building LLM client")?;
+    let llm =
+        build_llm(&cfg.reasoning.llm, llm_http(cfg, &http)?).context("building LLM client")?;
     let reasoner = Arc::new(ReasoningEngine::new(
         cfg.reasoning.clone(),
         llm,

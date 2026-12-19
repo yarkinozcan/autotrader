@@ -47,6 +47,11 @@ enum Command {
         #[arg(long)]
         report: Option<PathBuf>,
     },
+    /// Send one small test request to the configured LLM (Claude, Ollama or rule-based) and print the answer.
+    TestLlm {
+        #[arg(short, long, default_value = "config/autotrader.toml")]
+        config: PathBuf,
+    },
     /// Print the causal chain (raw item -> event -> signal -> decision -> order -> fill) for any id.
     Trace {
         #[arg(long)]
@@ -93,6 +98,7 @@ async fn main() -> anyhow::Result<()> {
             journal,
             report,
         } => run_replay(&config, journal, report).await,
+        Command::TestLlm { config } => test_llm(&config).await,
         Command::Trace { journal, id } => {
             let j = open_existing_journal(&journal)?;
             println!("{}", j.trace(id)?.to_text());
@@ -215,5 +221,39 @@ async fn run_replay(
             .with_context(|| format!("writing {}", p.display()))?;
         println!("report written to {}", p.display());
     }
+    Ok(())
+}
+
+async fn test_llm(path: &Path) -> anyhow::Result<()> {
+    use at_reason::{build_llm, LlmRequest, LlmTier};
+    let cfg = AppConfig::load(path)?;
+    let http = at_app::wiring::llm_http(&cfg, &default_http()?)?;
+    let llm = build_llm(&cfg.reasoning.llm, http)?;
+    println!("provider: {:?}", cfg.reasoning.llm.provider);
+    let started = std::time::Instant::now();
+    let out = llm
+        .complete_json(LlmRequest {
+            tier: LlmTier::Fast,
+            system: "You classify financial news. Answer only with the requested JSON.".into(),
+            user: "Headline: \"TCMB politika faizini 250 baz puan artirdi\". Which direction does this push \
+                   long-duration Turkish bond fund prices, and how confident are you (0 to 1)?"
+                .into(),
+            schema_name: "llm_check".into(),
+            schema: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "direction": {"type": "string", "enum": ["up", "down", "unclear"]},
+                    "confidence": {"type": "number"},
+                    "reason": {"type": "string"}
+                },
+                "required": ["direction", "confidence", "reason"]
+            }),
+            max_tokens: 400,
+        })
+        .await
+        .context("LLM test request failed")?;
+    println!("model: {}", out.model);
+    println!("answer: {}", serde_json::to_string_pretty(&out.json)?);
+    println!("took: {:.1} s", started.elapsed().as_secs_f64());
     Ok(())
 }

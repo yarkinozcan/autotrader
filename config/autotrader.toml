@@ -395,8 +395,10 @@ max_source_chars = 4000               # per-field cap on article text shown to m
 memo_retention_hours = 168
 
 [reasoning.llm]
-# "rule_based" = offline keyword rules (no API key, deterministic; crude). "anthropic" = Claude via the Messages API.
-provider = "rule_based"
+# "rule_based" = offline keyword rules (no API key, deterministic; crude).
+# "ollama" = a local model on your own GPU (free; install Ollama and `ollama pull qwen3:14b` first).
+# "anthropic" = Claude via the Messages API (needs ANTHROPIC_API_KEY, paid per call).
+provider = "ollama"
 fast_model = "claude-haiku-5-5"       # triage
 deep_model = "claude-sonnet-5-5"      # specialists + devil's advocate
 api_key_env = "ANTHROPIC_API_KEY"     # name of the env var holding the key; never put the key here
@@ -405,6 +407,9 @@ anthropic_version = "2023-06-01"
 max_tokens_fast = 1024
 max_tokens_deep = 2048
 max_calls_per_hour = 120              # budget; over budget events are skipped (fail closed). A full analysis uses 3 calls.
+ollama_url = "http://127.0.0.1:11434" # where Ollama listens (its default)
+ollama_model = "qwen3:14b"            # used for every stage when provider = "ollama"
+ollama_timeout_secs = 180             # one local answer can take a while on first load
 
 [risk]
 # --- freshness ---------------------------------------------------------------------------
@@ -546,7 +551,7 @@ snapshot_secs = 60                 # minimum spacing of journaled portfolio snap
 ops_bind = "127.0.0.1:9184"        # keep on loopback; non-loopback requires ops_token_env
 # ops_token_env = "AUTOTRADER_OPS_TOKEN"
 channel_capacity = 1024
-stage_timeout_secs = 120           # per verifier / reasoner / executor call
+stage_timeout_secs = 600           # per verifier / reasoner / executor call (a local model needs 3 answers per event)
 alert_after_failures = 5           # consecutive task failures before the supervisor alerts
 backoff_initial_secs = 1
 backoff_max_secs = 300

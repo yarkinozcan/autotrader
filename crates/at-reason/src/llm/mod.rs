@@ -1,6 +1,7 @@
 //! LLM abstraction: one structured-JSON completion call, three backends.
 
 mod anthropic;
+mod ollama;
 mod rule_based;
 mod scripted;
 
@@ -11,6 +12,7 @@ use at_core::HttpClient;
 use serde_json::Value;
 
 pub use anthropic::AnthropicClient;
+pub use ollama::OllamaClient;
 pub use rule_based::RuleBasedLlm;
 pub use scripted::ScriptedLlm;
 
@@ -64,6 +66,7 @@ pub trait LlmClient: Send + Sync {
 pub fn build_llm(cfg: &LlmConfig, http: Arc<dyn HttpClient>) -> anyhow::Result<Arc<dyn LlmClient>> {
     match cfg.provider {
         LlmProvider::RuleBased => Ok(Arc::new(RuleBasedLlm::new())),
+        LlmProvider::Ollama => Ok(Arc::new(OllamaClient::new(cfg, http))),
         LlmProvider::Anthropic => {
             let key = std::env::var(&cfg.api_key_env).map_err(|_| {
                 anyhow::anyhow!("environment variable {} is not set", cfg.api_key_env)

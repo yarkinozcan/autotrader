@@ -22,6 +22,6 @@ pub use council::{Assessment, CallBudget, Council, CouncilError, Critique, Triag
 pub use engine::ReasoningEngine;
 pub use graph::{Edge, ExposureGraph, Move, Node, NodeKind, Propagation, Seed};
 pub use llm::{
-    build_llm, AnthropicClient, LlmClient, LlmRequest, LlmResponse, LlmTier, RuleBasedLlm,
-    ScriptedLlm,
+    build_llm, AnthropicClient, LlmClient, LlmRequest, LlmResponse, LlmTier, OllamaClient,
+    RuleBasedLlm, ScriptedLlm,
 };

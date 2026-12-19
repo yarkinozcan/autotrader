@@ -12,7 +12,9 @@ max_source_chars = 4000               # per-field cap on article text shown to m
 memo_retention_hours = 168
 
 [reasoning.llm]
-# "rule_based" = offline keyword rules (no API key, deterministic; crude). "anthropic" = Claude via the Messages API.
+# "rule_based" = offline keyword rules (no API key, deterministic; crude).
+# "ollama" = a local model on your own GPU (free; install Ollama and `ollama pull qwen3:14b` first).
+# "anthropic" = Claude via the Messages API (needs ANTHROPIC_API_KEY, paid per call).
 provider = "rule_based"
 fast_model = "claude-haiku-5-5"       # triage
 deep_model = "claude-sonnet-5-5"      # specialists + devil's advocate
@@ -22,3 +24,6 @@ anthropic_version = "2023-06-01"
 max_tokens_fast = 1024
 max_tokens_deep = 2048
 max_calls_per_hour = 120              # budget; over budget events are skipped (fail closed). A full analysis uses 3 calls.
+ollama_url = "http://127.0.0.1:11434" # where Ollama listens (its default)
+ollama_model = "qwen3:14b"            # used for every stage when provider = "ollama"
+ollama_timeout_secs = 180             # one local answer can take a while on first load

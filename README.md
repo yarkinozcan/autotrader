@@ -59,6 +59,10 @@ ANTHROPIC_API_KEY=... ./target/release/autotrader run -c config/autotrader.toml
 ./target/release/autotrader resume --data-dir data
 ```
 
+**Free local AI (default in `config/autotrader.toml`):** install Ollama, run `ollama pull qwen3:14b`,
+then check the connection with `autotrader test-llm -c config/autotrader.toml`. Compare it with the
+keyword model on the scenarios with `autotrader replay -c config/replay-ollama.toml`.
+
 To use Claude instead of the offline rule-based model, set `[reasoning.llm] provider = "anthropic"`
 and export `ANTHROPIC_API_KEY`. The rule-based model is crude and exists for tests and offline runs.
 

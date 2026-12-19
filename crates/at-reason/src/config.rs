@@ -11,6 +11,8 @@ pub enum LlmProvider {
     /// Deterministic keyword rules. Offline, no API key, used for replays and tests.
     #[default]
     RuleBased,
+    /// A local model served by Ollama (no API key, no per-call cost).
+    Ollama,
 }
 
 /// LLM backend settings (`[reasoning.llm]`).
@@ -35,6 +37,12 @@ pub struct LlmConfig {
     pub max_tokens_deep: u32,
     /// Budget: maximum LLM calls in any rolling hour. Over budget the engine skips events (fail closed).
     pub max_calls_per_hour: u32,
+    /// Ollama server URL (provider = "ollama").
+    pub ollama_url: String,
+    /// Ollama model for both tiers, e.g. "qwen3:14b" (provider = "ollama").
+    pub ollama_model: String,
+    /// Seconds to wait for one local-model answer; local generation is slower than an API.
+    pub ollama_timeout_secs: u64,
 }
 
 impl Default for LlmConfig {
@@ -49,6 +57,9 @@ impl Default for LlmConfig {
             max_tokens_fast: 1024,
             max_tokens_deep: 2048,
             max_calls_per_hour: 120,
+            ollama_url: "http://127.0.0.1:11434".into(),
+            ollama_model: "qwen3:14b".into(),
+            ollama_timeout_secs: 180,
         }
     }
 }
@@ -143,6 +154,19 @@ impl ReasonConfig {
             }
             if self.llm.api_key_env.trim().is_empty() {
                 anyhow::bail!("reasoning.llm.api_key_env must not be empty");
+            }
+        }
+        if self.llm.provider == LlmProvider::Ollama {
+            if self.llm.ollama_model.trim().is_empty() {
+                anyhow::bail!("reasoning.llm.ollama_model must not be empty");
+            }
+            if !(self.llm.ollama_url.starts_with("http://")
+                || self.llm.ollama_url.starts_with("https://"))
+            {
+                anyhow::bail!("reasoning.llm.ollama_url must start with http:// or https://");
+            }
+            if !(10..=900).contains(&self.llm.ollama_timeout_secs) {
+                anyhow::bail!("reasoning.llm.ollama_timeout_secs must be 10..=900");
             }
         }
         if self.llm.max_tokens_fast < 256 || self.llm.max_tokens_deep < 256 {
