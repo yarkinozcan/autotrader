@@ -598,6 +598,7 @@ tick_interval_secs = 5             # live loop housekeeping pace; /health fails 
 reconcile_secs = 300               # ledger vs broker; mismatch -> Critical alert + reduce-only
 snapshot_secs = 60                 # minimum spacing of journaled portfolio snapshots
 ops_bind = "127.0.0.1:9184"        # keep on loopback; non-loopback requires ops_token_env
+dashboard_dir = "dashboard"        # dashboard page, read live from disk: update it without a restart
 # ops_token_env = "AUTOTRADER_OPS_TOKEN"
 channel_capacity = 1024
 stage_timeout_secs = 600           # per verifier / reasoner / executor call (a local model needs 3 answers per event)

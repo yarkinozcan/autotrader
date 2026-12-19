@@ -449,6 +449,18 @@ async function refresh() {
   try { await Promise.all([loadSummary(), loadMarkets(), loadNews(), loadTrades(), loadPending()]); }
   catch (e) { showError(e); }
 }
+// Reload this window when a new dashboard version is installed (no engine restart needed).
+let uiVersion = null;
+async function checkUiVersion() {
+  try {
+    const v = (await get("/api/ui-version")).version;
+    if (uiVersion === null) uiVersion = v;
+    else if (v !== uiVersion) location.reload();
+  } catch (e) { /* engine restarting: try again later */ }
+}
+checkUiVersion();
+setInterval(checkUiVersion, 30000);
+
 refresh();
 loadEquity().catch(showError);
 setInterval(refresh, 15000);

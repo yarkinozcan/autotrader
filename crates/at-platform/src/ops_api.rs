@@ -88,6 +88,7 @@ pub fn router_with_token(pipeline: Arc<Pipeline>, token: Option<String>) -> Rout
         .route("/api/news", get(crate::dashboard::news))
         .route("/api/trades", get(crate::dashboard::trades))
         .route("/api/pending", get(crate::dashboard::pending))
+        .route("/api/ui-version", get(crate::dashboard::ui_version))
         .route("/api/markets", get(crate::dashboard::markets))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()

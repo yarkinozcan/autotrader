@@ -359,3 +359,39 @@ async fn dashboard_refuses_foreign_host_names_without_a_token() {
         assert_eq!(code == StatusCode::OK, ok, "{host}: {code}");
     }
 }
+
+#[tokio::test]
+async fn dashboard_page_is_read_from_disk_so_it_updates_without_a_restart() {
+    let ui = tempfile::tempdir().unwrap();
+    let dir = ui.path().to_path_buf();
+    let h = harness_with(move |c| c.dashboard_dir = dir, vec![]);
+    let app = router_with_token(h.pipeline.clone(), None);
+
+    // No file yet: the built-in copy is served.
+    let (code, body, _) = call(&app, Method::GET, "/", None, None).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(body.contains("Autotrader"));
+    let (_, v0, _) = call(&app, Method::GET, "/api/ui-version", None, None).await;
+    assert_eq!(json(&v0)["version"], "builtin");
+
+    // Install a new page: served on the next load, and the version changes.
+    std::fs::write(
+        ui.path().join("index.html"),
+        "<!DOCTYPE html><p>version one</p>",
+    )
+    .unwrap();
+    let (_, body, _) = call(&app, Method::GET, "/", None, None).await;
+    assert!(body.contains("version one"));
+    let (_, v1, _) = call(&app, Method::GET, "/api/ui-version", None, None).await;
+    assert_ne!(json(&v1)["version"], "builtin");
+
+    std::fs::write(
+        ui.path().join("index.html"),
+        "<!DOCTYPE html><p>version two, longer</p>",
+    )
+    .unwrap();
+    let (_, body, _) = call(&app, Method::GET, "/", None, None).await;
+    assert!(body.contains("version two"));
+    let (_, v2, _) = call(&app, Method::GET, "/api/ui-version", None, None).await;
+    assert_ne!(json(&v2)["version"], json(&v1)["version"]);
+}

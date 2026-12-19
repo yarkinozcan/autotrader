@@ -28,17 +28,48 @@ pub struct AssetInfo {
     pub currency: String,
 }
 
-pub(crate) const PAGE: &str = include_str!("dashboard.html");
+/// Built-in copy of the page, used only when `<dashboard_dir>/index.html` is missing.
+pub(crate) const PAGE: &str = include_str!("../../../dashboard/index.html");
 
-pub(crate) async fn page() -> Response {
+fn page_path(p: &Pipeline) -> std::path::PathBuf {
+    p.config().dashboard_dir.join("index.html")
+}
+
+/// The dashboard page, read from disk on every request: replacing the file updates the
+/// dashboard without touching the engine.
+pub(crate) async fn page(State(AppState { pipeline: p, .. }): State<AppState>) -> Response {
+    let body = match tokio::fs::read_to_string(page_path(&p)).await {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::debug!(error = %e, "dashboard file not readable; serving the built-in copy");
+            PAGE.to_string()
+        }
+    };
     (
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        PAGE,
+        body,
     )
         .into_response()
+}
+
+/// Identifies the page version on disk (modification time and size). Open dashboards poll it
+/// and reload themselves when it changes.
+pub(crate) async fn ui_version(State(AppState { pipeline: p, .. }): State<AppState>) -> Response {
+    let version = match tokio::fs::metadata(page_path(&p)).await {
+        Ok(m) => {
+            let modified = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis());
+            format!("{modified}-{}", m.len())
+        }
+        Err(_) => "builtin".to_string(),
+    };
+    Json(json!({ "version": version })).into_response()
 }
 
 fn internal(e: anyhow::Error) -> Response {

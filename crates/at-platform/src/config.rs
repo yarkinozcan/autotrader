@@ -24,6 +24,10 @@ pub struct PlatformConfig {
     pub snapshot_secs: u64,
     /// Ops HTTP API bind address. Loopback by default.
     pub ops_bind: String,
+    /// Folder holding the dashboard page (`index.html`), relative to the working directory.
+    /// The page is read from disk on every load, so it can be updated without restarting the
+    /// engine; a built-in copy is used if the file is missing.
+    pub dashboard_dir: std::path::PathBuf,
     /// Name of an env var holding a bearer token for the ops API (required for non-loopback binds).
     pub ops_token_env: Option<String>,
     /// Capacity of the channel between source tasks and the processing task.
@@ -55,6 +59,7 @@ impl Default for PlatformConfig {
             reconcile_secs: 300,
             snapshot_secs: 60,
             ops_bind: "127.0.0.1:9184".into(),
+            dashboard_dir: "dashboard".into(),
             ops_token_env: None,
             channel_capacity: 1024,
             stage_timeout_secs: 120,
