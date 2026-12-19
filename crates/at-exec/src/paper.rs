@@ -39,6 +39,8 @@ struct PaperOrder {
     reject_reason: Option<String>,
     /// TEFAS: earliest time the NAV for this order is available.
     nav_available_at: Option<Timestamp>,
+    /// When the order reached the broker (delayed venues fill only on quotes after this).
+    placed_at: Timestamp,
 }
 
 impl PaperOrder {
@@ -142,8 +144,14 @@ impl PaperBroker {
     }
 
     /// Price an order would fill at right now, or why it cannot.
-    fn exec_price(&self, req: &Order, now: Timestamp) -> Result<f64, Blocked> {
+    fn exec_price(
+        &self,
+        req: &Order,
+        placed_at: Timestamp,
+        now: Timestamp,
+    ) -> Result<f64, Blocked> {
         let tefas = req.venue == Venue::Tefas;
+        let delayed = self.cfg.delayed_venues.contains(&req.venue);
         let wait_or_reject = |msg: &str| {
             if req.order_type == OrderType::Limit || tefas {
                 Blocked::Wait(msg.to_string())
@@ -151,14 +159,28 @@ impl PaperBroker {
                 Blocked::Reject(msg.to_string())
             }
         };
-        if !tefas && !self.calendar.is_open(req.venue, now) {
+        if delayed {
+            // A delayed feed: wait (whatever the order type) for a price from after the order.
+            let quote = self
+                .md
+                .quote(&req.symbol)
+                .ok_or_else(|| Blocked::Wait("no quote".into()))?;
+            if quote.at < placed_at {
+                return Err(Blocked::Wait(
+                    "waiting for a delayed price newer than the order".into(),
+                ));
+            }
+            if !self.calendar.is_open(req.venue, quote.at) {
+                return Err(wait_or_reject("venue closed"));
+            }
+        } else if !tefas && !self.calendar.is_open(req.venue, now) {
             return Err(wait_or_reject("venue closed"));
         }
         let quote = self
             .md
             .quote(&req.symbol)
             .ok_or_else(|| wait_or_reject("no quote"))?;
-        if !tefas && now - quote.at > Duration::seconds(self.cfg.max_quote_age_secs) {
+        if !tefas && now - quote.at > Duration::seconds(self.cfg.max_quote_age_for(req.venue)) {
             return Err(wait_or_reject("stale quote"));
         }
         let px = if tefas {
@@ -195,7 +217,7 @@ impl PaperBroker {
             return;
         }
         let req = po.request.clone();
-        let px = match self.exec_price(&req, now) {
+        let px = match self.exec_price(&req, po.placed_at, now) {
             Ok(px) => px,
             Err(Blocked::Wait(why)) => {
                 tracing::debug!(order = %req.client_order_id, %why, "paper order waiting");
@@ -358,6 +380,7 @@ impl BrokerAdapter for PaperBroker {
             fills: Vec::new(),
             reject_reason: None,
             nav_available_at: None,
+            placed_at: now,
         };
         match self.validate(order) {
             Err(reason) => Self::finish(&mut po, OrderStatus::Rejected, Some(reason)),
@@ -576,6 +599,65 @@ mod tests {
         let ack = f.broker.poll_order(&o.client_order_id).await.unwrap();
         assert_eq!(ack.status, OrderStatus::Filled);
         assert!(ack.fills[0].price <= 299.0);
+    }
+
+    #[tokio::test]
+    async fn delayed_venue_fills_only_on_a_price_newer_than_the_order() {
+        let mut c = cfg();
+        c.delayed_venues.insert(Venue::Bist);
+        c.max_quote_age_secs_by_venue.insert(Venue::Bist, 1800);
+        let f = setup(c);
+        // The feed is 15 minutes behind: at 10:20 the latest price is from 10:05.
+        f.clock.set(t0() + Duration::minutes(20));
+        f.md.set_price("THYAO", 300.0, t0() + Duration::minutes(5));
+        let o = order("THYAO", Side::Buy, 10.0, OrderType::Market, None);
+        let ack = f.broker.place(&o).await.unwrap();
+        assert_eq!(
+            ack.status,
+            OrderStatus::Submitted,
+            "a market order waits instead of using the old price"
+        );
+        // A price from 10:19 (still before the order) is not enough.
+        f.md.set_price("THYAO", 301.0, t0() + Duration::minutes(19));
+        f.clock.set(t0() + Duration::minutes(34));
+        let ack = f.broker.poll_order(&o.client_order_id).await.unwrap();
+        assert_eq!(ack.status, OrderStatus::Submitted);
+        // The first price from after the order (10:21, seen at 10:36) fills it.
+        f.md.set_price("THYAO", 310.0, t0() + Duration::minutes(21));
+        f.clock.set(t0() + Duration::minutes(36));
+        let ack = f.broker.poll_order(&o.client_order_id).await.unwrap();
+        assert_eq!(ack.status, OrderStatus::Filled);
+        assert!(ack.fills[0].price > 309.0, "{}", ack.fills[0].price);
+    }
+
+    #[tokio::test]
+    async fn delayed_venue_rejects_a_price_from_after_the_close() {
+        use chrono::{TimeZone, Utc};
+        let mut c = cfg();
+        c.delayed_venues.insert(Venue::Bist);
+        // Wednesday 17:59 Istanbul (14:59 UTC): BIST is open when the order is placed...
+        let placed = Utc.with_ymd_and_hms(2026, 3, 11, 14, 59, 0).unwrap();
+        let md = Arc::new(sample_market_data(placed));
+        let clock = Arc::new(SimClock::new(placed));
+        let broker = PaperBroker::new(
+            c,
+            Arc::new(sample_universe()),
+            md.clone(),
+            Arc::new(StandardCalendar::new(CalendarConfig::default()).unwrap()),
+            clock.clone(),
+        );
+        md.set_price("THYAO", 300.0, placed - Duration::minutes(15));
+        let o = order("THYAO", Side::Buy, 10.0, OrderType::Market, None);
+        assert_eq!(
+            broker.place(&o).await.unwrap().status,
+            OrderStatus::Submitted
+        );
+        // ...but the first delayed price newer than the order is from 18:01, after the close.
+        md.set_price("THYAO", 305.0, placed + Duration::minutes(2));
+        clock.set(placed + Duration::minutes(17));
+        let ack = broker.poll_order(&o.client_order_id).await.unwrap();
+        assert_eq!(ack.status, OrderStatus::Rejected);
+        assert_eq!(ack.reject_reason.as_deref(), Some("venue closed"));
     }
 
     #[tokio::test]

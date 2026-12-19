@@ -27,7 +27,7 @@ fn shipped_example_config_parses_and_validates() {
         cfg.starting_cash, cfg.paper.starting_cash,
         "ledger and paper broker cash must match"
     );
-    assert_eq!(cfg.paper.fee_bps.len(), 6);
+    assert_eq!(cfg.paper.fee_bps.len(), 7);
     StandardCalendar::new(cfg.calendar).unwrap();
 }
 

@@ -340,6 +340,7 @@ crypto = 20.0
 gold_spot = 15.0
 cme_globex = 2.0
 fx = 5.0
+us_equity = 1.0                  # US stocks/ETFs (commission-free brokers; covers SEC/FINRA fees)
 
 [platform]
 data_dir = "data/replay"                  # journal database and the KILL file live here

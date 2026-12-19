@@ -129,3 +129,37 @@ fn every_example_entry_builds_when_enabled() {
     let clock = Arc::new(SimClock::new(at_core::testkit::t0()));
     assert!(build_sources_with_env(&cfg, http, clock, &no_env).is_err());
 }
+
+#[test]
+fn feed_needing_account_keys_is_skipped_or_refused() {
+    let toml = |skip: bool| {
+        format!(
+            r#"[[feeds]]
+type = "json_ticker"
+id = "alpaca"
+skip_without_secrets = {skip}
+header_envs = {{ "APCA-API-KEY-ID" = "ALPACA_KEY_ID", "APCA-API-SECRET-KEY" = "ALPACA_SECRET_KEY" }}
+symbols = [ {{ symbol = "US100", url = "https://data.alpaca.markets/v2/stocks/QQQ/snapshot?feed=iex", price_pointer = "/latestTrade/p" }} ]
+"#
+        )
+    };
+    let build = |skip: bool, env: &dyn Fn(&str) -> Option<String>| {
+        let cfg = IngestConfig::from_toml_str(&toml(skip)).unwrap();
+        let http = Arc::new(CannedHttp::new());
+        let clock = Arc::new(SimClock::new(at_core::testkit::t0()));
+        build_feeds_with_env(&cfg, http, clock, env)
+    };
+    // Keys missing: skipped with a warning when allowed, refused otherwise.
+    assert!(build(true, &no_env).unwrap().is_empty());
+    let e = format!("{:#}", build(false, &no_env).err().unwrap());
+    assert!(
+        e.contains("ALPACA_KEY_ID") || e.contains("ALPACA_SECRET_KEY"),
+        "{e}"
+    );
+    // Only one of the two keys set still counts as missing.
+    let half = |v: &str| (v == "ALPACA_KEY_ID").then(|| "k".to_string());
+    assert!(build(true, &half).unwrap().is_empty());
+    // Both set: built.
+    let both = |_: &str| Some("v".to_string());
+    assert_eq!(build(true, &both).unwrap().len(), 1);
+}

@@ -501,4 +501,79 @@ mod real_exchange_responses {
         assert_eq!(q.bid, Some(2398771.0));
         assert_eq!(q.ask, Some(2398950.0));
     }
+
+    /// Alpaca's documented single-symbol snapshot shape (IEX feed); secrets come from env vars.
+    #[tokio::test]
+    async fn alpaca_snapshot_with_secret_headers() {
+        let body = include_str!("fixtures/alpaca_snapshot_qqq_shape.json");
+        let http = Arc::new(CannedHttp::new());
+        let url = "https://data.alpaca.markets/v2/stocks/QQQ/snapshot?feed=iex";
+        http.push(url, HttpResponse::ok(body));
+        let cfg: at_ingest::config::JsonTickerConfig = toml::from_str(&format!(
+            r#"id = "alpaca"
+header_envs = {{ "APCA-API-KEY-ID" = "ALPACA_KEY_ID", "APCA-API-SECRET-KEY" = "ALPACA_SECRET_KEY" }}
+symbols = [
+  {{ symbol = "US100", url = "{url}", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" }},
+]"#
+        ))
+        .unwrap();
+        let now = chrono::DateTime::parse_from_rfc3339("2026-03-11T15:05:03Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let clock = Arc::new(SimClock::new(now));
+        let rt = IngestRuntime::new(http.clone(), clock, &at_ingest::IngestConfig::default());
+        let f = at_ingest::JsonTickerFeed::with_secret_headers(
+            &cfg,
+            None,
+            vec![
+                ("APCA-API-KEY-ID".into(), "key-123".into()),
+                ("APCA-API-SECRET-KEY".into(), "secret-456".into()),
+            ],
+            &rt,
+        )
+        .unwrap();
+        let md = InMemoryMarketData::new();
+        f.poll(&md).await.unwrap();
+        let q = md.quote("US100").unwrap();
+        assert_eq!(q.last, 512.34);
+        assert_eq!((q.bid, q.ask), (Some(512.33), Some(512.36)));
+        assert_eq!(q.at.to_rfc3339(), "2026-03-11T15:04:59.123456789+00:00");
+        let sent = &http.requests()[0];
+        let has = |k: &str, v: &str| sent.headers.iter().any(|(a, b)| a == k && b == v);
+        assert!(has("APCA-API-KEY-ID", "key-123") && has("APCA-API-SECRET-KEY", "secret-456"));
+    }
+
+    /// Yahoo's chart endpoint shape for a 15-minute-delayed BIST stock: the quote and its bar are
+    /// stamped with the real trade time, not the poll time.
+    #[tokio::test]
+    async fn yahoo_delayed_quote_keeps_its_trade_time() {
+        let body = include_str!("fixtures/yahoo_chart_thyao_shape.json");
+        let http = Arc::new(CannedHttp::new());
+        let url = "https://query1.finance.yahoo.com/v8/finance/chart/THYAO.IS?interval=1m&range=1d";
+        http.push(url, HttpResponse::ok(body));
+        let cfg: at_ingest::config::JsonTickerConfig = toml::from_str(&format!(
+            r#"id = "bist_delayed"
+poll_secs = 60
+symbols = [
+  {{ symbol = "THYAO", url = "{url}", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" }},
+]"#
+        ))
+        .unwrap();
+        let trade = chrono::DateTime::from_timestamp(1_773_237_600, 0).unwrap();
+        let clock = Arc::new(SimClock::new(trade + chrono::Duration::minutes(15)));
+        let rt = IngestRuntime::new(http, clock, &at_ingest::IngestConfig::default());
+        let f = at_ingest::JsonTickerFeed::new(&cfg, None, &rt).unwrap();
+        let md = InMemoryMarketData::new();
+        f.poll(&md).await.unwrap();
+        let q = md.quote("THYAO").unwrap();
+        assert_eq!(q.last, 296.25);
+        assert_eq!(q.at, trade, "delayed quote keeps the trade time");
+        let bar = md.bars(
+            "THYAO",
+            trade - chrono::Duration::hours(1),
+            trade + chrono::Duration::hours(1),
+        );
+        assert_eq!(bar.len(), 1);
+        assert!(bar[0].start <= trade && trade - bar[0].start < chrono::Duration::seconds(60));
+    }
 }

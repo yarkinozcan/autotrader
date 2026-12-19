@@ -13,6 +13,8 @@ pub enum AssetClass {
     Commodity,
     Crypto,
     UsFuture,
+    /// US-listed stocks and ETFs (e.g. QQQ as a Nasdaq-100 proxy).
+    UsEquity,
     Fx,
 }
 
@@ -32,6 +34,8 @@ pub enum Venue {
     CmeGlobex,
     /// Spot FX, roughly 24/5.
     Fx,
+    /// US stock exchanges (NYSE/Nasdaq regular session 09:30-16:00 New York).
+    UsEquity,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

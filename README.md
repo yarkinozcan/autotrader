@@ -106,3 +106,15 @@ Social accounts get their own weight: an item from `x_search` account `X` has id
 looked up exactly first, then as `x_search`, then `kind_defaults.social`. See the commented
 examples in `config/live-paper.toml`. To start a source over, delete its line from
 `credibility.json` while the app is stopped.
+
+## More prices: US100 via QQQ (Alpaca) and delayed BIST stocks
+
+* **US100** is priced from the QQQ ETF using Alpaca's free real-time IEX data. Create a free
+  Alpaca paper account, generate API keys, and set the Windows user environment variables
+  `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY`. Without them the feed is skipped (a warning in the log).
+  It trades on the NYSE/Nasdaq session (`us_equity` venue, `us_holidays` in `[execution.calendar]`).
+* **BIST stocks** (THYAO, ASELS, TUPRS, AKBNK) come from Yahoo Finance's unofficial chart
+  endpoint, about 15 minutes delayed. Quotes carry the real trade time. With
+  `delayed_venues = ["bist"]` the paper broker fills a BIST order only at the first price from
+  after the order, so fills come ~15 minutes late but are never on a price the app couldn't
+  have acted on. For real time, a licensed source (Matriks, a broker API) is needed.

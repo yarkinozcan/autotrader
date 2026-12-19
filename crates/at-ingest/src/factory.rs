@@ -117,8 +117,28 @@ pub fn build_feeds_with_env(
             FeedConfig::ReplayCsv(c) => Arc::new(ReplayCsvFeed::from_config(c, &rt).context(what)?),
             FeedConfig::Simulated(c) => Arc::new(SimulatedFeed::new(c, &rt)?),
             FeedConfig::JsonTicker(c) => {
-                let token = optional_env(env, &c.token_env, &what)?;
-                Arc::new(JsonTickerFeed::new(c, token, &rt)?)
+                let secrets = (|| -> anyhow::Result<_> {
+                    let token = optional_env(env, &c.token_env, &what)?;
+                    let mut secret_headers = Vec::new();
+                    for (header, var) in &c.header_envs {
+                        secret_headers.push((header.clone(), require_env(env, var, &what)?));
+                    }
+                    Ok((token, secret_headers))
+                })();
+                let (token, secret_headers) = match secrets {
+                    Ok(s) => s,
+                    Err(e) if c.skip_without_secrets => {
+                        tracing::warn!(feed = %c.id, error = %format!("{e:#}"), "skipping price feed: its account keys are not set");
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                Arc::new(JsonTickerFeed::with_secret_headers(
+                    c,
+                    token,
+                    secret_headers,
+                    &rt,
+                )?)
             }
         };
         out.push(feed);

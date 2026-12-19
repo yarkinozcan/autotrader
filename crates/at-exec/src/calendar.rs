@@ -1,6 +1,7 @@
 //! [`StandardCalendar`]: trading hours for every venue in the universe.
 //!
-//! Known limits: no CME holiday calendar, no BIST opening/closing auctions (treated as closed),
+//! Known limits: no CME holiday calendar, US stock holidays only as configured (`us_holidays`),
+//! no US pre/after-market session, no BIST opening/closing auctions (treated as closed),
 //! TEFAS cut-off is not shortened on BIST half days, and religious holidays must be supplied via
 //! config.
 
@@ -8,7 +9,7 @@ use std::collections::BTreeSet;
 
 use at_core::{MarketCalendar, Timestamp, Venue};
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
-use chrono_tz::{America::Chicago, Europe::Istanbul, Tz};
+use chrono_tz::{America::Chicago, America::New_York, Europe::Istanbul, Tz};
 
 use crate::config::CalendarConfig;
 
@@ -36,6 +37,7 @@ pub struct StandardCalendar {
     holidays: BTreeSet<NaiveDate>,
     half_days: BTreeSet<NaiveDate>,
     tefas_cutoff: NaiveTime,
+    us_holidays: BTreeSet<NaiveDate>,
 }
 
 impl StandardCalendar {
@@ -57,6 +59,7 @@ impl StandardCalendar {
             holidays: cfg.bist_holidays.into_iter().collect(),
             half_days: cfg.half_days.into_iter().collect(),
             tefas_cutoff,
+            us_holidays: cfg.us_holidays.into_iter().collect(),
         })
     }
 
@@ -161,6 +164,39 @@ impl StandardCalendar {
     }
 }
 
+impl StandardCalendar {
+    /// US regular session: 09:30-16:00 New York, Monday-Friday, minus configured holidays.
+    fn us_session(&self, date: NaiveDate) -> Option<(Timestamp, Timestamp)> {
+        if matches!(date.weekday(), Weekday::Sat | Weekday::Sun) || self.us_holidays.contains(&date)
+        {
+            return None;
+        }
+        Some((
+            local_to_utc(New_York, date, hm(9, 30))?,
+            local_to_utc(New_York, date, hm(16, 0))?,
+        ))
+    }
+
+    fn us_is_open(&self, at: Timestamp) -> bool {
+        let date = at.with_timezone(&New_York).date_naive();
+        self.us_session(date)
+            .is_some_and(|(o, c)| at >= o && at < c)
+    }
+
+    fn us_next_open(&self, at: Timestamp) -> Timestamp {
+        let mut date = at.with_timezone(&New_York).date_naive();
+        for _ in 0..MAX_SEARCH_DAYS {
+            if let Some((open, close)) = self.us_session(date) {
+                if at < close {
+                    return open.max(at);
+                }
+            }
+            date += Duration::days(1);
+        }
+        at + Duration::days(1)
+    }
+}
+
 impl MarketCalendar for StandardCalendar {
     fn is_open(&self, venue: Venue, at: Timestamp) -> bool {
         match venue {
@@ -168,6 +204,7 @@ impl MarketCalendar for StandardCalendar {
             Venue::Crypto => true,
             Venue::GoldSpot | Venue::Fx => !Self::weekend_closed(at),
             Venue::CmeGlobex => Self::cme_is_open(at),
+            Venue::UsEquity => self.us_is_open(at),
         }
     }
 
@@ -180,6 +217,7 @@ impl MarketCalendar for StandardCalendar {
             Venue::Crypto => at,
             Venue::GoldSpot | Venue::Fx => Self::weekend_next_open(at),
             Venue::CmeGlobex => Self::cme_next_open(at),
+            Venue::UsEquity => self.us_next_open(at),
         }
     }
 
@@ -438,5 +476,30 @@ mod tests {
         .unwrap();
         let t = utc(2026, 3, 11, 9, 0);
         assert_eq!(c.next_open(Venue::Bist, t), t + Duration::days(1));
+    }
+
+    #[test]
+    fn us_equity_session_follows_new_york_time_and_holidays() {
+        let cfg = CalendarConfig {
+            us_holidays: vec![NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()],
+            ..Default::default()
+        };
+        let c = StandardCalendar::new(cfg).unwrap();
+        // Winter (EST, UTC-5): 09:30-16:00 New York = 14:30-21:00 UTC.
+        assert!(!c.is_open(Venue::UsEquity, utc(2026, 12, 18, 14, 29)));
+        assert!(c.is_open(Venue::UsEquity, utc(2026, 12, 18, 14, 30)));
+        assert!(!c.is_open(Venue::UsEquity, utc(2026, 12, 18, 21, 0)));
+        // Summer (EDT, UTC-4): 13:30 UTC.
+        assert!(c.is_open(Venue::UsEquity, utc(2026, 7, 8, 13, 30)));
+        // Saturday -> Monday; Christmas skipped.
+        assert_eq!(
+            c.next_open(Venue::UsEquity, utc(2026, 12, 19, 18, 0)),
+            utc(2026, 12, 21, 14, 30)
+        );
+        assert!(!c.is_open(Venue::UsEquity, utc(2026, 12, 25, 15, 0)));
+        assert_eq!(
+            c.next_open(Venue::UsEquity, utc(2026, 12, 24, 21, 30)),
+            utc(2026, 12, 28, 14, 30)
+        );
     }
 }

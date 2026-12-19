@@ -115,10 +115,19 @@ pub fn venue_key(v: Venue) -> &'static str {
         Venue::GoldSpot => "gold_spot",
         Venue::CmeGlobex => "cme_globex",
         Venue::Fx => "fx",
+        Venue::UsEquity => "us_equity",
     }
 }
 
-const VENUE_KEYS: [&str; 6] = ["bist", "tefas", "crypto", "gold_spot", "cme_globex", "fx"];
+const VENUE_KEYS: [&str; 7] = [
+    "bist",
+    "tefas",
+    "crypto",
+    "gold_spot",
+    "cme_globex",
+    "fx",
+    "us_equity",
+];
 
 /// Complete risk configuration (`[risk]`).
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]

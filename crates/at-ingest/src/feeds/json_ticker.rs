@@ -25,7 +25,8 @@ pub struct JsonTickerFeed {
     clock: Arc<dyn Clock>,
     bar_secs: i64,
     headers: Vec<(String, String)>,
-    token: Option<String>,
+    /// Secret values (token and secret headers), redacted from errors.
+    secrets: Vec<String>,
     symbols: Vec<TickerSymbol>,
     bars: Mutex<BTreeMap<String, Bar>>,
 }
@@ -43,6 +44,16 @@ impl JsonTickerFeed {
     pub fn new(
         cfg: &JsonTickerConfig,
         token: Option<String>,
+        rt: &IngestRuntime,
+    ) -> anyhow::Result<Self> {
+        Self::with_secret_headers(cfg, token, Vec::new(), rt)
+    }
+
+    /// Like [`JsonTickerFeed::new`], plus already-resolved secret headers (from `header_envs`).
+    pub fn with_secret_headers(
+        cfg: &JsonTickerConfig,
+        token: Option<String>,
+        secret_headers: Vec<(String, String)>,
         rt: &IngestRuntime,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
@@ -91,8 +102,14 @@ impl JsonTickerFeed {
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        let mut secrets: Vec<String> = Vec::new();
         if let Some(t) = &token {
             headers.push((cfg.auth_header.clone(), format!("{}{}", cfg.auth_prefix, t)));
+            secrets.push(t.clone());
+        }
+        for (name, value) in secret_headers {
+            secrets.push(value.clone());
+            headers.push((name, value));
         }
         Ok(JsonTickerFeed {
             id: cfg.id.clone(),
@@ -101,7 +118,7 @@ impl JsonTickerFeed {
             clock: rt.clock.clone(),
             bar_secs,
             headers,
-            token,
+            secrets,
             symbols: cfg.symbols.clone(),
             bars: Mutex::new(BTreeMap::new()),
         })
@@ -113,7 +130,7 @@ impl JsonTickerFeed {
         sink: &InMemoryMarketData,
     ) -> anyhow::Result<usize> {
         let label = format!("{}/{}", self.id, ts.symbol);
-        let secrets: Vec<&str> = self.token.iter().map(String::as_str).collect();
+        let secrets: Vec<&str> = self.secrets.iter().map(String::as_str).collect();
         let body = get_ok(self.http.as_ref(), &label, &ts.url, &self.headers, &secrets).await?;
         let json: serde_json::Value = serde_json::from_str(&body)
             .map_err(|e| anyhow::anyhow!("{label}: response is not valid JSON: {e}"))?;
@@ -152,9 +169,15 @@ impl JsonTickerFeed {
         };
         let volume = num(&ts.volume_pointer).filter(|v| *v >= 0.0).unwrap_or(0.0);
 
-        let start = floor_to(now, self.bar_secs);
+        // Bucket by the quote's own time, so a delayed feed builds bars at the real trade time
+        // (for a live feed `at` is the poll time anyway).
+        let start = floor_to(at, self.bar_secs);
         let bar = {
             let mut bars = self.bars.lock().unwrap_or_else(|p| p.into_inner());
+            if bars.get(&ts.symbol).is_some_and(|b| start < b.start) {
+                // An out-of-order (older) quote: keep the newer bar and quote.
+                return Ok(0);
+            }
             let bar = match bars.get(&ts.symbol) {
                 Some(b) if b.start == start => Bar {
                     high: b.high.max(price),

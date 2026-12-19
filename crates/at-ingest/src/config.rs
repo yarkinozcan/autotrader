@@ -572,6 +572,15 @@ pub struct JsonTickerConfig {
     pub auth_header: String,
     #[serde(default = "default_bearer")]
     pub auth_prefix: String,
+    /// Extra request headers whose values are secrets read from environment variables:
+    /// header name -> variable name, e.g. `{ "APCA-API-KEY-ID" = "ALPACA_KEY_ID" }`. Every listed
+    /// variable must be set; the values are redacted from logs and errors.
+    #[serde(default)]
+    pub header_envs: BTreeMap<String, String>,
+    /// When a secret variable (`token_env` / `header_envs`) is not set, skip this feed with a
+    /// warning instead of refusing to start. For optional feeds that need an account.
+    #[serde(default)]
+    pub skip_without_secrets: bool,
     pub symbols: Vec<TickerSymbol>,
 }
 fn default_ticker_poll() -> u64 {

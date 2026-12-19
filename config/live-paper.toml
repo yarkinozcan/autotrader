@@ -105,9 +105,9 @@ groups = ["fx"]
 
 [[universe.assets]]
 symbol = "US100"
-name = "US tech index future proxy"
-class = "us_future"
-venue = "cme_globex"
+name = "Nasdaq-100, priced from the QQQ ETF (Alpaca, IEX real time)"
+class = "us_equity"
+venue = "us_equity"                 # NYSE/Nasdaq hours: 17:30-00:00 Istanbul in winter, 16:30-23:00 in summer
 currency = "USD"
 lot_size = 0.1
 min_qty = 0.1
@@ -241,8 +241,8 @@ search_query = "(cat:cs.CR OR cat:quant-ph) AND (all:ECDSA OR all:secp256k1 OR a
 # Live prices from BtcTurk's public ticker (no key). Checked from this PC on 2026-12-19.
 # USDTRY uses USDT/TRY (a dollar stablecoin), which tracks USD/TRY closely but not exactly.
 # XAUTRY_G uses PAXG/TRY (one PAXG = one troy ounce of gold), converted to grams.
-# BIST stocks, TEFAS funds and US100 have no free live source here: their signals are
-# recorded and then rejected by risk for lack of a price.
+# BIST stocks come from the delayed feed below; US100 from Alpaca (needs free account keys).
+# TEFAS funds still have no price source: their signals are recorded and rejected by risk.
 [[ingest.feeds]]
 type = "json_ticker"
 id = "btcturk"
@@ -253,6 +253,39 @@ symbols = [
   { symbol = "ETHTRY",   url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=ETHTRY",  price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
   { symbol = "USDTRY",   url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=USDTTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
   { symbol = "XAUTRY_G", url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=PAXGTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask", scale = 0.0321507466 },
+]
+
+# US100 = the QQQ ETF, which tracks the Nasdaq-100. Real time from Alpaca's free plan (IEX
+# exchange only: within a cent or two of the full-market price for a fund this liquid).
+# Needs a free Alpaca paper account. Put its two keys in Windows environment variables
+# ALPACA_KEY_ID and ALPACA_SECRET_KEY. Until both are set, this feed is skipped with a warning.
+# Units: US100 is quoted in dollars per QQQ share; the paper broker converts with USDTRY.
+[[ingest.feeds]]
+type = "json_ticker"
+id = "alpaca"
+poll_secs = 15
+bar_secs = 60
+skip_without_secrets = true
+header_envs = { "APCA-API-KEY-ID" = "ALPACA_KEY_ID", "APCA-API-SECRET-KEY" = "ALPACA_SECRET_KEY" }
+symbols = [
+  { symbol = "US100", url = "https://data.alpaca.markets/v2/stocks/QQQ/snapshot?feed=iex", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" },
+]
+
+# BIST stocks, about 15 minutes delayed, from Yahoo Finance's chart endpoint. This is an
+# unofficial endpoint (no key, no documented terms for this use, can change or block without
+# notice); polled gently, once a minute. Each quote carries its real trade time, and
+# [execution.paper] delayed_venues makes orders wait for a price from after the decision, so
+# paper results are late but honest. Replace with Matriks or a broker API for real time.
+[[ingest.feeds]]
+type = "json_ticker"
+id = "bist_delayed"
+poll_secs = 60
+bar_secs = 60
+symbols = [
+  { symbol = "THYAO", url = "https://query1.finance.yahoo.com/v8/finance/chart/THYAO.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "ASELS", url = "https://query1.finance.yahoo.com/v8/finance/chart/ASELS.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "TUPRS", url = "https://query1.finance.yahoo.com/v8/finance/chart/TUPRS.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "AKBNK", url = "https://query1.finance.yahoo.com/v8/finance/chart/AKBNK.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
 ]
 
 # Backup: Binance TR best bid/ask (no key). Enable if BtcTurk is down, and disable btcturk then.
@@ -427,6 +460,7 @@ auto_resume = false                  # true: a daily trip clears at the next day
 # (NOT a default: without this, TEFAS signals are rejected as stale after 15 minutes.)
 [risk.max_quote_age_secs_by_venue]
 tefas = 129600                       # 36 h
+bist = 1800                          # the BIST feed is ~15 min delayed, so allow 30 min
 
 # Gross exposure per asset group / equity.
 [risk.max_group_weight]
@@ -498,6 +532,12 @@ half_days = [
 # TEFAS order cut-off, Istanbul time. Orders after it are scheduled to the next business day and
 # fund orders fill at the next NAV.
 tefas_cutoff = "13:30"
+# US market holidays (New York dates). Check against the NYSE holiday list each year.
+us_holidays = [
+  "2026-12-25",
+  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18",
+  "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+]
 
 [execution.paper]
 starting_cash = 1000000.0
@@ -506,6 +546,9 @@ half_spread_bps = 5.0          # used only when a quote has no bid/ask
 slippage_bps = 5.0
 urgent_extra_slippage_bps = 10.0  # added for IOC (urgent) orders
 max_quote_age_secs = 900       # stale quotes are not filled against (TEFAS NAV exempt)
+# BIST prices are ~15 min delayed: fill only at a price from after the order (late, but honest).
+delayed_venues = ["bist"]
+max_quote_age_secs_by_venue = { bist = 1800 }
 
 [execution.paper.fee_bps]
 bist = 10.0
@@ -514,6 +557,7 @@ crypto = 20.0
 gold_spot = 15.0
 cme_globex = 2.0
 fx = 5.0
+us_equity = 1.0                  # US stocks/ETFs (commission-free brokers; covers SEC/FINRA fees)
 
 
 # --- Per-account weights for social sources (examples; disabled sources need no entry) ---

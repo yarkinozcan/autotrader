@@ -1,6 +1,6 @@
 //! Configuration for the execution layer (`[execution]`, `[execution.calendar]`, `[execution.paper]`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use at_core::Venue;
 use chrono::NaiveDate;
@@ -99,6 +99,9 @@ pub struct CalendarConfig {
     pub half_days: Vec<NaiveDate>,
     /// TEFAS order cut-off, `"HH:MM"` Istanbul time.
     pub tefas_cutoff: String,
+    /// US stock market closed days (New York dates, `"YYYY-MM-DD"`), e.g. from the NYSE holiday
+    /// list. Empty by default: a holiday then just looks like a quiet day with stale quotes.
+    pub us_holidays: Vec<NaiveDate>,
 }
 
 /// Fixed-date Turkish public holidays (month, day). Religious holidays are deliberately absent.
@@ -119,6 +122,7 @@ impl Default for CalendarConfig {
             bist_holidays,
             half_days: Vec::new(),
             tefas_cutoff: "13:30".to_string(),
+            us_holidays: Vec::new(),
         }
     }
 }
@@ -141,6 +145,14 @@ pub struct PaperConfig {
     pub urgent_extra_slippage_bps: f64,
     /// Quotes older than this are not filled against (TEFAS NAV quotes are exempt).
     pub max_quote_age_secs: i64,
+    /// Per-venue override of `max_quote_age_secs`, e.g. `{ bist = 1800 }` for a 15-minute-delayed
+    /// feed whose quotes are stamped with the real (delayed) trade time.
+    pub max_quote_age_secs_by_venue: BTreeMap<Venue, i64>,
+    /// Venues priced by a delayed feed. Orders there fill only against a quote stamped at or after
+    /// the moment the order was placed, and the market must have been open at that quote's time.
+    /// The fill therefore arrives late (by the feed delay) but at an honest price: the app never
+    /// trades on a price from before its own decision.
+    pub delayed_venues: BTreeSet<Venue>,
 }
 
 impl Default for PaperConfig {
@@ -154,17 +166,28 @@ impl Default for PaperConfig {
                 (Venue::GoldSpot, 15.0),
                 (Venue::CmeGlobex, 2.0),
                 (Venue::Fx, 5.0),
+                (Venue::UsEquity, 1.0),
             ]),
             default_fee_bps: 10.0,
             half_spread_bps: 5.0,
             slippage_bps: 5.0,
             urgent_extra_slippage_bps: 10.0,
             max_quote_age_secs: 900,
+            max_quote_age_secs_by_venue: BTreeMap::new(),
+            delayed_venues: BTreeSet::new(),
         }
     }
 }
 
 impl PaperConfig {
+    /// Oldest quote this venue may be filled against, in seconds.
+    pub fn max_quote_age_for(&self, venue: Venue) -> i64 {
+        self.max_quote_age_secs_by_venue
+            .get(&venue)
+            .copied()
+            .unwrap_or(self.max_quote_age_secs)
+    }
+
     /// Fee rate for a venue in basis points.
     pub fn fee_bps_for(&self, venue: Venue) -> f64 {
         self.fee_bps
@@ -192,6 +215,11 @@ impl PaperConfig {
         }
         if self.max_quote_age_secs <= 0 {
             anyhow::bail!("execution.paper.max_quote_age_secs must be > 0");
+        }
+        for (venue, secs) in &self.max_quote_age_secs_by_venue {
+            if *secs <= 0 {
+                anyhow::bail!("execution.paper.max_quote_age_secs_by_venue.{venue:?} must be > 0");
+            }
         }
         Ok(())
     }
