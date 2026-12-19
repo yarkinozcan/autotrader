@@ -21,7 +21,9 @@ use tokio::time::{interval, interval_at, Instant, MissedTickBehavior};
 use at_core::{MarketFeed, RawItem, Severity, Source};
 
 use crate::pipeline::Pipeline;
-use crate::supervisor::{spawn_supervised, wait_shutdown, FailureSink, SupervisorConfig, TaskContext};
+use crate::supervisor::{
+    spawn_supervised, wait_shutdown, FailureSink, SupervisorConfig, TaskContext,
+};
 
 /// Floor for task poll intervals so a misconfigured zero interval cannot spin.
 const MIN_POLL: Duration = Duration::from_millis(10);
@@ -39,22 +41,34 @@ impl Pipeline {
 
         for feed in &self.feeds {
             let (feed, me) = (feed.clone(), self.clone());
-            handles.push(spawn_supervised(format!("feed:{}", feed.id()), sup_cfg, shutdown.clone(), sink.clone(), move |ctx| {
-                feed_task(me.clone(), feed.clone(), ctx)
-            }));
+            handles.push(spawn_supervised(
+                format!("feed:{}", feed.id()),
+                sup_cfg,
+                shutdown.clone(),
+                sink.clone(),
+                move |ctx| feed_task(me.clone(), feed.clone(), ctx),
+            ));
         }
         for source in &self.sources {
             let (source, me, tx) = (source.clone(), self.clone(), tx.clone());
-            handles.push(spawn_supervised(format!("source:{}", source.id()), sup_cfg, shutdown.clone(), sink.clone(), move |ctx| {
-                source_task(me.clone(), source.clone(), tx.clone(), ctx)
-            }));
+            handles.push(spawn_supervised(
+                format!("source:{}", source.id()),
+                sup_cfg,
+                shutdown.clone(),
+                sink.clone(),
+                move |ctx| source_task(me.clone(), source.clone(), tx.clone(), ctx),
+            ));
         }
 
         self.refresh_kill_switch().await;
         self.raise(
             Severity::Info,
             "platform.lifecycle",
-            format!("pipeline started: {} source(s), {} feed(s)", self.sources.len(), self.feeds.len()),
+            format!(
+                "pipeline started: {} source(s), {} feed(s)",
+                self.sources.len(),
+                self.feeds.len()
+            ),
             vec![],
             None,
         )
@@ -89,12 +103,23 @@ impl Pipeline {
                 tracing::warn!(error = %e, "supervisor task ended abnormally");
             }
         }
-        self.raise(Severity::Info, "platform.lifecycle", "pipeline stopped", vec![], None).await;
+        self.raise(
+            Severity::Info,
+            "platform.lifecycle",
+            "pipeline stopped",
+            vec![],
+            None,
+        )
+        .await;
         Ok(())
     }
 }
 
-async fn feed_task(me: Arc<Pipeline>, feed: Arc<dyn MarketFeed>, ctx: TaskContext) -> anyhow::Result<()> {
+async fn feed_task(
+    me: Arc<Pipeline>,
+    feed: Arc<dyn MarketFeed>,
+    ctx: TaskContext,
+) -> anyhow::Result<()> {
     let mut iv = interval(feed.poll_interval().max(MIN_POLL));
     iv.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let limit = Duration::from_secs(me.cfg.stage_timeout_secs);
@@ -108,7 +133,12 @@ async fn feed_task(me: Arc<Pipeline>, feed: Arc<dyn MarketFeed>, ctx: TaskContex
     }
 }
 
-async fn source_task(me: Arc<Pipeline>, source: Arc<dyn Source>, tx: mpsc::Sender<RawItem>, ctx: TaskContext) -> anyhow::Result<()> {
+async fn source_task(
+    me: Arc<Pipeline>,
+    source: Arc<dyn Source>,
+    tx: mpsc::Sender<RawItem>,
+    ctx: TaskContext,
+) -> anyhow::Result<()> {
     let mut iv = interval(source.poll_interval().max(MIN_POLL));
     iv.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let limit = Duration::from_secs(me.cfg.stage_timeout_secs);

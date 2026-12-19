@@ -29,8 +29,14 @@ fn require_env(env: EnvLookup<'_>, var: &str, what: &str) -> anyhow::Result<Stri
     }
 }
 
-fn optional_env(env: EnvLookup<'_>, var: &Option<String>, what: &str) -> anyhow::Result<Option<String>> {
-    var.as_deref().map(|v| require_env(env, v, what)).transpose()
+fn optional_env(
+    env: EnvLookup<'_>,
+    var: &Option<String>,
+    what: &str,
+) -> anyhow::Result<Option<String>> {
+    var.as_deref()
+        .map(|v| require_env(env, v, what))
+        .transpose()
 }
 
 /// Build every enabled source, reading secrets from the process environment.
@@ -74,7 +80,12 @@ pub fn build_sources_with_env(
                 Arc::new(XRecentSearchSource::new(c, token, &rt)?)
             }
             SourceConfig::Reddit(c) => Arc::new(RedditSource::new(c, &rt)?),
-            SourceConfig::ReplayJsonl(c) => Arc::new(ReplayJsonlSource::from_file(&c.id, c.poll_secs, &c.path, &rt)?),
+            SourceConfig::ReplayJsonl(c) => Arc::new(ReplayJsonlSource::from_file(
+                &c.id,
+                c.poll_secs,
+                &c.path,
+                &rt,
+            )?),
         };
         out.push(src);
     }

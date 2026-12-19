@@ -59,7 +59,12 @@ impl SourceCore {
     }
 
     /// GET `url` and return the body of a 2xx response; see [`crate::http_util::get_ok`].
-    pub async fn fetch(&self, url: &str, headers: &[(String, String)], secrets: &[&str]) -> anyhow::Result<String> {
+    pub async fn fetch(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+        secrets: &[&str],
+    ) -> anyhow::Result<String> {
         crate::http_util::get_ok(self.http.as_ref(), &self.id, url, headers, secrets).await
     }
 
@@ -71,7 +76,8 @@ impl SourceCore {
         secrets: &[&str],
     ) -> anyhow::Result<serde_json::Value> {
         let body = self.fetch(url, headers, secrets).await?;
-        serde_json::from_str(&body).with_context(|| format!("{}: response is not valid JSON", self.id))
+        serde_json::from_str(&body)
+            .with_context(|| format!("{}: response is not valid JSON", self.id))
     }
 
     /// Normalise, dedup, age-filter and order candidates, then build `RawItem`s.
@@ -92,7 +98,11 @@ impl SourceCore {
             if title.is_empty() {
                 title = text::truncate_chars(&body, 140).trim_end().to_string();
             }
-            let key = if c.key.trim().is_empty() { text::content_key(&title, &body) } else { c.key.clone() };
+            let key = if c.key.trim().is_empty() {
+                text::content_key(&title, &body)
+            } else {
+                c.key.clone()
+            };
             if !seen.insert(&key) {
                 continue;
             }
@@ -102,7 +112,12 @@ impl SourceCore {
                     continue;
                 }
             }
-            let source_id = match c.channel.as_deref().map(sanitize_channel).filter(|s| !s.is_empty()) {
+            let source_id = match c
+                .channel
+                .as_deref()
+                .map(sanitize_channel)
+                .filter(|s| !s.is_empty())
+            {
                 Some(ch) => format!("{}:{}", self.id, ch),
                 None => self.id.clone(),
             };
@@ -114,8 +129,14 @@ impl SourceCore {
                 published_at: c.published_at,
                 title,
                 body,
-                url: c.url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty()),
-                author: c.author.map(|a| text::clean(&a, 200)).filter(|a| !a.is_empty()),
+                url: c
+                    .url
+                    .map(|u| u.trim().to_string())
+                    .filter(|u| !u.is_empty()),
+                author: c
+                    .author
+                    .map(|a| text::clean(&a, 200))
+                    .filter(|a| !a.is_empty()),
                 lang: c.lang,
                 metadata: c.metadata,
             });
@@ -127,7 +148,16 @@ impl SourceCore {
 
 /// Channel names become part of `source_id`: no whitespace, no `:`.
 fn sanitize_channel(ch: &str) -> String {
-    ch.trim().chars().map(|c| if c.is_whitespace() || c == ':' { '_' } else { c }).collect()
+    ch.trim()
+        .chars()
+        .map(|c| {
+            if c.is_whitespace() || c == ':' {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// Build a one-element metadata map tagging the adapter type.

@@ -111,13 +111,15 @@ struct Weights {
     bigram: f32,
     chargram: f32,
     concept: f32,
+    stem: f32,
 }
 
 const WEIGHTS: Weights = Weights {
     unigram: 1.0,
     bigram: 1.0,
-    chargram: 0.35,
-    concept: 1.2,
+    chargram: 0.12,
+    stem: 1.0,
+    concept: 3.0,
 };
 
 /// The default [`Embedder`]: hashed word and character n-grams plus lexicon concepts.
@@ -159,6 +161,9 @@ impl Embedder for HashingEmbedder {
 
         for w in &words {
             add(b'w', w, WEIGHTS.unigram);
+            if let Some(stem) = stem(w) {
+                add(b's', stem, WEIGHTS.stem);
+            }
             add_char_grams(w, |g| add(b'c', g, WEIGHTS.chargram));
         }
         let mut pair = String::new();
@@ -178,6 +183,22 @@ impl Embedder for HashingEmbedder {
                 .into_iter()
                 .map(|(i, (n, w))| (i, w * (1.0 + (n as f32).ln()))),
         )
+    }
+}
+
+/// Length of the stem prefix kept for long words.
+const STEM_CHARS: usize = 5;
+
+/// Crude, deterministic stem for agglutinative languages: the first [`STEM_CHARS`] characters of
+/// words longer than that (`artirimina`, `artirildi`, `artirabilecegi` -> `artir`). Used as an
+/// extra word feature only. Returns `None` for short words, which are their own stem.
+fn stem(word: &str) -> Option<&str> {
+    let (idx, _) = word.char_indices().nth(STEM_CHARS)?;
+    // Require a real suffix to strip (at least two more characters).
+    if word[idx..].chars().count() >= 2 {
+        Some(&word[..idx])
+    } else {
+        None
     }
 }
 

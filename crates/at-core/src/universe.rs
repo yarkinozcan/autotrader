@@ -82,7 +82,11 @@ impl Asset {
             return 0.0;
         }
         let lots = (qty / self.lot_size + 1e-9).floor();
-        let rounded = lots * self.lot_size;
+        // Strip binary noise (3 * 0.1 = 0.30000000000000004) so a rounded quantity never
+        // exceeds a cap by an ulp: keep two decimals beyond the lot size's precision.
+        let decimals = ((-self.lot_size.log10()).ceil().max(0.0) as i32 + 2).min(12);
+        let scale = 10f64.powi(decimals);
+        let rounded = (lots * self.lot_size * scale).round() / scale;
         if rounded < self.min_qty.max(f64::EPSILON) {
             0.0
         } else {
@@ -117,11 +121,18 @@ impl AssetUniverse {
         for a in map.values() {
             if let Some(p) = &a.hedge_proxy {
                 if !map.contains_key(&p.symbol) {
-                    anyhow::bail!("asset {}: hedge proxy {} not in universe", a.symbol, p.symbol);
+                    anyhow::bail!(
+                        "asset {}: hedge proxy {} not in universe",
+                        a.symbol,
+                        p.symbol
+                    );
                 }
             }
         }
-        Ok(AssetUniverse { base_currency: base_currency.into(), assets: map })
+        Ok(AssetUniverse {
+            base_currency: base_currency.into(),
+            assets: map,
+        })
     }
 
     pub fn from_config(cfg: &UniverseConfig) -> anyhow::Result<Self> {
@@ -146,7 +157,9 @@ impl AssetUniverse {
     }
 
     pub fn in_group<'a>(&'a self, group: &'a str) -> impl Iterator<Item = &'a Asset> + 'a {
-        self.assets.values().filter(move |a| a.groups.iter().any(|g| g == group))
+        self.assets
+            .values()
+            .filter(move |a| a.groups.iter().any(|g| g == group))
     }
 
     pub fn safe_havens(&self) -> impl Iterator<Item = &Asset> {

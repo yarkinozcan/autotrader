@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use at_core::{CatalystType, Clock, EventUpdate, Timestamp, TimeHorizon};
+use at_core::{CatalystType, Clock, EventUpdate, TimeHorizon, Timestamp};
 use chrono::Duration;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -137,7 +137,10 @@ fn validate_triage(raw: RawTriage, graph: &ExposureGraph) -> Result<TriageResult
     let mut per_node: BTreeMap<String, (Option<f64>, Option<f64>)> = BTreeMap::new();
     for s in raw.seeds {
         if !in_unit(s.strength) {
-            return Err(CouncilError::Invalid(format!("seed strength {} outside [0,1]", s.strength)));
+            return Err(CouncilError::Invalid(format!(
+                "seed strength {} outside [0,1]",
+                s.strength
+            )));
         }
         let allowed = graph.seed_nodes().any(|n| n.id == s.node_id);
         if !allowed {
@@ -157,12 +160,24 @@ fn validate_triage(raw: RawTriage, graph: &ExposureGraph) -> Result<TriageResult
     let mut seeds = Vec::new();
     for (node_id, (up, down)) in per_node {
         match (up, down) {
-            (Some(strength), None) => seeds.push(Seed { node_id, direction: Move::Up, strength }),
-            (None, Some(strength)) => seeds.push(Seed { node_id, direction: Move::Down, strength }),
+            (Some(strength), None) => seeds.push(Seed {
+                node_id,
+                direction: Move::Up,
+                strength,
+            }),
+            (None, Some(strength)) => seeds.push(Seed {
+                node_id,
+                direction: Move::Down,
+                strength,
+            }),
             _ => warn!(node = %node_id, "contradictory seed directions dropped"),
         }
     }
-    seeds.sort_by(|a, b| b.strength.total_cmp(&a.strength).then_with(|| a.node_id.cmp(&b.node_id)));
+    seeds.sort_by(|a, b| {
+        b.strength
+            .total_cmp(&a.strength)
+            .then_with(|| a.node_id.cmp(&b.node_id))
+    });
     seeds.truncate(MAX_SEEDS);
     Ok(TriageResult {
         relevant: raw.relevant,
@@ -188,7 +203,11 @@ fn validate_specialist(raw: RawSpecialist, candidates: &BTreeSet<String>) -> Vec
             warn!(symbol = %a.symbol, "duplicate specialist assessment dropped");
             continue;
         }
-        if !in_unit(a.confidence) || !a.expected_move.is_finite() || a.expected_move <= 0.0 || a.expected_move > 0.5 {
+        if !in_unit(a.confidence)
+            || !a.expected_move.is_finite()
+            || a.expected_move <= 0.0
+            || a.expected_move > 0.5
+        {
             warn!(symbol = %a.symbol, "specialist assessment with out-of-range numbers dropped");
             continue;
         }
@@ -207,12 +226,18 @@ fn validate_specialist(raw: RawSpecialist, candidates: &BTreeSet<String>) -> Vec
     out.into_values().collect()
 }
 
-fn validate_critique(raw: RawCritique, candidates: &BTreeSet<String>) -> Result<Critique, CouncilError> {
+fn validate_critique(
+    raw: RawCritique,
+    candidates: &BTreeSet<String>,
+) -> Result<Critique, CouncilError> {
     let mut penalties: BTreeMap<String, (f64, String)> = BTreeMap::new();
     for p in raw.penalties {
         // A negative or non-finite penalty would raise confidence: treat the whole answer as invalid.
         if !p.penalty.is_finite() || p.penalty < 0.0 {
-            return Err(CouncilError::Invalid(format!("penalty {} is negative or not finite", p.penalty)));
+            return Err(CouncilError::Invalid(format!(
+                "penalty {} is negative or not finite",
+                p.penalty
+            )));
         }
         if !candidates.contains(&p.symbol) {
             warn!(symbol = %p.symbol, "penalty for non-candidate dropped");
@@ -224,7 +249,10 @@ fn validate_critique(raw: RawCritique, candidates: &BTreeSet<String>) -> Result<
             entry.1 = prompts::clean_line(&p.reason, 300);
         }
     }
-    Ok(Critique { counter_argument: prompts::clean_line(&raw.counter_argument, 600), penalties })
+    Ok(Critique {
+        counter_argument: prompts::clean_line(&raw.counter_argument, 600),
+        penalties,
+    })
 }
 
 // ---- budget ---------------------------------------------------------------
@@ -239,7 +267,10 @@ pub struct CallBudget {
 impl CallBudget {
     /// Allow at most `max` calls in any rolling hour (`0` denies everything).
     pub fn new(max: u32) -> Self {
-        CallBudget { max, calls: Mutex::new(VecDeque::new()) }
+        CallBudget {
+            max,
+            calls: Mutex::new(VecDeque::new()),
+        }
     }
 
     /// Reserve one call at `now`. Returns false when the hour's budget is spent.
@@ -270,15 +301,28 @@ pub struct Council {
 impl Council {
     /// Create a council with a budget taken from `cfg.llm.max_calls_per_hour`.
     pub fn new(cfg: ReasonConfig, llm: Arc<dyn LlmClient>, clock: Arc<dyn Clock>) -> Self {
-        Council { budget: CallBudget::new(cfg.llm.max_calls_per_hour), llm, clock, cfg }
+        Council {
+            budget: CallBudget::new(cfg.llm.max_calls_per_hour),
+            llm,
+            clock,
+            cfg,
+        }
     }
 
-    async fn call<T: DeserializeOwned>(&self, req: LlmRequest) -> Result<(T, String), CouncilError> {
+    async fn call<T: DeserializeOwned>(
+        &self,
+        req: LlmRequest,
+    ) -> Result<(T, String), CouncilError> {
         if !self.budget.try_acquire(self.clock.now()) {
             return Err(CouncilError::Budget);
         }
-        let resp = self.llm.complete_json(req).await.map_err(CouncilError::Transport)?;
-        let parsed = serde_json::from_value(resp.json).map_err(|e| CouncilError::Invalid(e.to_string()))?;
+        let resp = self
+            .llm
+            .complete_json(req)
+            .await
+            .map_err(CouncilError::Transport)?;
+        let parsed =
+            serde_json::from_value(resp.json).map_err(|e| CouncilError::Invalid(e.to_string()))?;
         Ok((parsed, resp.model))
     }
 
@@ -335,7 +379,13 @@ impl Council {
         let req = LlmRequest {
             tier: LlmTier::Deep,
             system: prompts::devil_system(),
-            user: prompts::devil_user(update, triage, candidates, assessments, self.cfg.max_source_chars),
+            user: prompts::devil_user(
+                update,
+                triage,
+                candidates,
+                assessments,
+                self.cfg.max_source_chars,
+            ),
             schema_name: prompts::SCHEMA_DEVIL.into(),
             schema: prompts::devil_schema(&symbols),
             max_tokens: self.cfg.llm.max_tokens_deep,
@@ -399,7 +449,14 @@ weight = 0.5
             &graph(),
         )
         .unwrap();
-        assert_eq!(t.seeds, vec![Seed { node_id: "a".into(), direction: Move::Up, strength: 0.7 }]);
+        assert_eq!(
+            t.seeds,
+            vec![Seed {
+                node_id: "a".into(),
+                direction: Move::Up,
+                strength: 0.7
+            }]
+        );
         assert_eq!(t.summary, "line1 line2");
     }
 
@@ -422,7 +479,10 @@ weight = 0.5
     #[test]
     fn triage_rejects_out_of_range_strength() {
         for s in [json!(1.5), json!(-0.1)] {
-            let r = validate_triage(raw_triage(json!([{"node_id": "a", "direction": "up", "strength": s}])), &graph());
+            let r = validate_triage(
+                raw_triage(json!([{"node_id": "a", "direction": "up", "strength": s}])),
+                &graph(),
+            );
             assert!(matches!(r, Err(CouncilError::Invalid(_))));
         }
     }
@@ -463,20 +523,25 @@ weight = 0.5
 
     #[test]
     fn critique_validation() {
-        let raw: RawCritique = serde_json::from_value(json!({"counter_argument": "c", "penalties": [
-            {"symbol": "BTCTRY", "penalty": 0.3, "reason": "x"},
-            {"symbol": "BTCTRY", "penalty": 0.4, "reason": "y"},
-            {"symbol": "ASELS", "penalty": 0.2, "reason": "not a candidate"},
-        ]}))
-        .unwrap();
+        let raw: RawCritique =
+            serde_json::from_value(json!({"counter_argument": "c", "penalties": [
+                {"symbol": "BTCTRY", "penalty": 0.3, "reason": "x"},
+                {"symbol": "BTCTRY", "penalty": 0.4, "reason": "y"},
+                {"symbol": "ASELS", "penalty": 0.2, "reason": "not a candidate"},
+            ]}))
+            .unwrap();
         let c = validate_critique(raw, &cands(&["BTCTRY"])).unwrap();
         assert_eq!(c.penalties.len(), 1);
         assert_eq!(c.penalties["BTCTRY"].0, 0.5, "summed and capped");
 
-        let neg: RawCritique = serde_json::from_value(json!({"counter_argument": "c", "penalties": [
+        let neg: RawCritique =
+            serde_json::from_value(json!({"counter_argument": "c", "penalties": [
             {"symbol": "BTCTRY", "penalty": -0.2, "reason": "x"}]}))
-        .unwrap();
-        assert!(matches!(validate_critique(neg, &cands(&["BTCTRY"])), Err(CouncilError::Invalid(_))));
+            .unwrap();
+        assert!(matches!(
+            validate_critique(neg, &cands(&["BTCTRY"])),
+            Err(CouncilError::Invalid(_))
+        ));
     }
 
     #[test]
@@ -486,7 +551,10 @@ weight = 0.5
         assert!(b.try_acquire(t));
         assert!(b.try_acquire(t + Duration::minutes(10)));
         assert!(!b.try_acquire(t + Duration::minutes(20)));
-        assert!(b.try_acquire(t + Duration::minutes(61)), "first call aged out");
+        assert!(
+            b.try_acquire(t + Duration::minutes(61)),
+            "first call aged out"
+        );
         assert!(!b.try_acquire(t + Duration::minutes(62)));
         assert!(!CallBudget::new(0).try_acquire(t));
     }

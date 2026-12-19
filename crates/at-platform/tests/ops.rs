@@ -13,19 +13,31 @@ use at_core::*;
 use at_platform::{router_with_token, Pipeline};
 use common::*;
 
-async fn call(app: &Router, method: Method, uri: &str, body: Option<&str>, token: Option<&str>) -> (StatusCode, String, Option<String>) {
+async fn call(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<&str>,
+    token: Option<&str>,
+) -> (StatusCode, String, Option<String>) {
     let mut b = Request::builder().method(method).uri(uri);
     if let Some(t) = token {
         b = b.header(header::AUTHORIZATION, format!("Bearer {t}"));
     }
     let req = if let Some(body) = body {
-        b.header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())).unwrap()
+        b.header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
     } else {
         b.body(Body::empty()).unwrap()
     };
     let resp = app.clone().oneshot(req).await.unwrap();
     let status = resp.status();
-    let ct = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
+    let ct = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
     (status, String::from_utf8(bytes.to_vec()).unwrap(), ct)
 }
@@ -64,7 +76,10 @@ async fn metrics_endpoint_serves_prometheus_text() {
     let (code, body, ct) = call(&app, Method::GET, "/metrics", None, None).await;
     assert_eq!(code, StatusCode::OK);
     assert!(ct.unwrap().starts_with("text/plain; version=0.0.4"));
-    assert!(body.contains("# TYPE at_ticks_total counter\nat_ticks_total 1\n"), "{body}");
+    assert!(
+        body.contains("# TYPE at_ticks_total counter\nat_ticks_total 1\n"),
+        "{body}"
+    );
     assert!(body.contains("at_fills_total 1"));
 }
 
@@ -76,7 +91,14 @@ async fn trace_endpoint_reconstructs_the_chain_and_validates_ids() {
     let fill = h.journal.tail(Some("fill"), 1).unwrap().pop().unwrap();
     let app = router_with_token(h.pipeline.clone(), None);
 
-    let (code, body, _) = call(&app, Method::GET, &format!("/trace/{}", fill.id), None, None).await;
+    let (code, body, _) = call(
+        &app,
+        Method::GET,
+        &format!("/trace/{}", fill.id),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(code, StatusCode::OK);
     let v = json(&body);
     assert_eq!(v["count"], 6);
@@ -86,7 +108,14 @@ async fn trace_endpoint_reconstructs_the_chain_and_validates_ids() {
     assert_eq!(v["summary"].as_array().unwrap().len(), 6);
     assert_eq!(v["truncated"], false);
 
-    let (code, _, _) = call(&app, Method::GET, &format!("/trace/{}", new_id()), None, None).await;
+    let (code, _, _) = call(
+        &app,
+        Method::GET,
+        &format!("/trace/{}", new_id()),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(code, StatusCode::NOT_FOUND);
     let (code, body, _) = call(&app, Method::GET, "/trace/not-a-uuid", None, None).await;
     assert_eq!(code, StatusCode::BAD_REQUEST);
@@ -105,12 +134,21 @@ async fn journal_endpoint_filters_and_clamps() {
     assert_eq!(code, StatusCode::OK);
     let v = json(&body);
     assert_eq!(v["count"], 2);
-    assert!(v["entries"].as_array().unwrap().iter().all(|e| e["kind"] == "fill"));
+    assert!(v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|e| e["kind"] == "fill"));
 
     let (_, body, _) = call(&app, Method::GET, "/journal?limit=3", None, None).await;
     let v = json(&body);
     assert_eq!(v["count"], 3);
-    let seqs: Vec<i64> = v["entries"].as_array().unwrap().iter().map(|e| e["seq"].as_i64().unwrap()).collect();
+    let seqs: Vec<i64> = v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["seq"].as_i64().unwrap())
+        .collect();
     assert!(seqs.windows(2).all(|w| w[0] < w[1]), "ascending: {seqs:?}");
 
     let (_, body, _) = call(&app, Method::GET, "/journal?limit=0", None, None).await;
@@ -125,12 +163,22 @@ async fn halt_engages_the_kill_switch_and_there_is_no_resume() {
     h.risk.ignore_mode.store(true, Ordering::SeqCst);
     let app = router_with_token(h.pipeline.clone(), None);
 
-    let (code, body, _) = call(&app, Method::POST, "/halt", Some(r#"{"reason":"manual\nstop"}"#), None).await;
+    let (code, body, _) = call(
+        &app,
+        Method::POST,
+        "/halt",
+        Some(r#"{"reason":"manual\nstop"}"#),
+        None,
+    )
+    .await;
     assert_eq!(code, StatusCode::OK);
     let v = json(&body);
     assert_eq!(v["halted"], true);
     assert_eq!(v["newly_activated"], true);
-    assert_eq!(v["reason"], "halt requested via ops API: manualstop", "control characters are stripped");
+    assert_eq!(
+        v["reason"], "halt requested via ops API: manualstop",
+        "control characters are stripped"
+    );
     assert!(h.pipeline.kill_switch().is_active());
     assert_eq!(h.risk.mode(), TradingMode::Halted);
     assert!(h.dir.path().join("KILL").exists());
@@ -147,9 +195,17 @@ async fn halt_engages_the_kill_switch_and_there_is_no_resume() {
     assert_eq!(h.risk.mode(), TradingMode::Halted);
 
     // No resume route, whatever the verb.
-    for (m, uri) in [(Method::POST, "/resume"), (Method::DELETE, "/halt"), (Method::PUT, "/halt"), (Method::POST, "/kill/clear")] {
+    for (m, uri) in [
+        (Method::POST, "/resume"),
+        (Method::DELETE, "/halt"),
+        (Method::PUT, "/halt"),
+        (Method::POST, "/kill/clear"),
+    ] {
         let (code, _, _) = call(&app, m, uri, None, None).await;
-        assert!(code == StatusCode::NOT_FOUND || code == StatusCode::METHOD_NOT_ALLOWED, "{uri} -> {code}");
+        assert!(
+            code == StatusCode::NOT_FOUND || code == StatusCode::METHOD_NOT_ALLOWED,
+            "{uri} -> {code}"
+        );
     }
     let (code, _, _) = call(&app, Method::GET, "/halt", None, None).await;
     assert_eq!(code, StatusCode::METHOD_NOT_ALLOWED);
@@ -162,13 +218,20 @@ async fn bearer_token_protects_everything_but_health() {
     let app = router_with_token(h.pipeline.clone(), Some("s3cret".into()));
     let (code, _, _) = call(&app, Method::GET, "/health", None, None).await;
     assert_eq!(code, StatusCode::OK);
-    for (m, uri) in [(Method::GET, "/metrics"), (Method::GET, "/journal"), (Method::POST, "/halt")] {
+    for (m, uri) in [
+        (Method::GET, "/metrics"),
+        (Method::GET, "/journal"),
+        (Method::POST, "/halt"),
+    ] {
         let (code, _, _) = call(&app, m.clone(), uri, None, None).await;
         assert_eq!(code, StatusCode::UNAUTHORIZED, "{uri}");
         let (code, _, _) = call(&app, m, uri, None, Some("wrong")).await;
         assert_eq!(code, StatusCode::UNAUTHORIZED);
     }
-    assert!(!h.pipeline.kill_switch().is_active(), "unauthenticated halt must not take effect");
+    assert!(
+        !h.pipeline.kill_switch().is_active(),
+        "unauthenticated halt must not take effect"
+    );
     let (code, _, _) = call(&app, Method::GET, "/metrics", None, Some("s3cret")).await;
     assert_eq!(code, StatusCode::OK);
     let (code, _, _) = call(&app, Method::POST, "/halt", None, Some("s3cret")).await;
@@ -183,7 +246,9 @@ async fn serve_refuses_public_bind_without_token_and_serves_loopback_over_tcp() 
 
     let public = harness_with(|c| c.ops_bind = "0.0.0.0:0".into(), vec![]);
     let (_tx, rx) = watch::channel(false);
-    let err = at_platform::serve(public.pipeline.clone(), rx).await.unwrap_err();
+    let err = at_platform::serve(public.pipeline.clone(), rx)
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("non-loopback"), "{err}");
 
     let bad = harness_with(|c| c.ops_bind = "not an address".into(), vec![]);
@@ -191,7 +256,10 @@ async fn serve_refuses_public_bind_without_token_and_serves_loopback_over_tcp() 
     assert!(at_platform::serve(bad.pipeline.clone(), rx).await.is_err());
 
     // Default bind is loopback.
-    assert_eq!(at_platform::PlatformConfig::default().ops_bind, "127.0.0.1:9184");
+    assert_eq!(
+        at_platform::PlatformConfig::default().ops_bind,
+        "127.0.0.1:9184"
+    );
 
     let h = harness();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -200,7 +268,9 @@ async fn serve_refuses_public_bind_without_token_and_serves_loopback_over_tcp() 
     let app = router_with_token(h.pipeline.clone(), None);
     let server = tokio::spawn(at_platform::ops_api::serve_listener(listener, app, rx));
     let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
-    s.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.unwrap();
+    s.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
     let mut out = String::new();
     s.read_to_string(&mut out).await.unwrap();
     assert!(out.starts_with("HTTP/1.1 200"), "{out}");

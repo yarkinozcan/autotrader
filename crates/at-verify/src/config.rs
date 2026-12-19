@@ -108,9 +108,9 @@ pub struct VerifyConfig {
 impl Default for VerifyConfig {
     fn default() -> Self {
         VerifyConfig {
-            window_hours: 24,
-            similarity_threshold: 0.20,
-            denial_similarity_threshold: 0.20,
+            window_hours: 72,
+            similarity_threshold: 0.25,
+            denial_similarity_threshold: 0.25,
             repeat_similarity: 0.95,
             confirm_min_weight: 0.85,
             developing_min_credibility: 0.6,

@@ -26,32 +26,48 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self {
-        World { http: Arc::new(CannedHttp::new()), clock: Arc::new(SimClock::new(t0())) }
+        World {
+            http: Arc::new(CannedHttp::new()),
+            clock: Arc::new(SimClock::new(t0())),
+        }
     }
 
     pub fn push(&self, prefix: &str, fixture_name: &str) {
-        self.http.push(prefix, HttpResponse::ok(fixture(fixture_name)));
+        self.http
+            .push(prefix, HttpResponse::ok(fixture(fixture_name)));
     }
 
     /// Parse a TOML snippet containing `[[ingest.sources]]` entries and build the sources.
-    pub fn sources(&self, toml: &str, env: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<Vec<Arc<dyn Source>>> {
+    pub fn sources(
+        &self,
+        toml: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> anyhow::Result<Vec<Arc<dyn Source>>> {
         let cfg = IngestConfig::from_toml_str(toml)?;
         build_sources_with_env(&cfg, self.http.clone(), self.clock.clone(), env)
     }
 
     pub fn source(&self, toml: &str) -> Arc<dyn Source> {
-        let mut v = self.sources(toml, &|_| Some("secret-token".to_string())).expect("build source");
+        let mut v = self
+            .sources(toml, &|_| Some("secret-token".to_string()))
+            .expect("build source");
         assert_eq!(v.len(), 1);
         v.remove(0)
     }
 
-    pub fn feeds(&self, toml: &str, env: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<Vec<Arc<dyn MarketFeed>>> {
+    pub fn feeds(
+        &self,
+        toml: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> anyhow::Result<Vec<Arc<dyn MarketFeed>>> {
         let cfg = IngestConfig::from_toml_str(toml)?;
         build_feeds_with_env(&cfg, self.http.clone(), self.clock.clone(), env)
     }
 
     pub fn feed(&self, toml: &str) -> Arc<dyn MarketFeed> {
-        let mut v = self.feeds(toml, &|_| Some("secret-token".to_string())).expect("build feed");
+        let mut v = self
+            .feeds(toml, &|_| Some("secret-token".to_string()))
+            .expect("build feed");
         assert_eq!(v.len(), 1);
         v.remove(0)
     }

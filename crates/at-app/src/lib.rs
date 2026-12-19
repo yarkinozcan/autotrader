@@ -1,0 +1,9 @@
+//! Application wiring for the autotrader binary: config composition, construction of every
+//! layer, and the replay harness. `main.rs` is a thin CLI over this library.
+
+pub mod config;
+pub mod replay;
+pub mod wiring;
+
+pub use config::{AppConfig, ReplayConfig, SeedPosition};
+pub use wiring::{build, default_http, System};

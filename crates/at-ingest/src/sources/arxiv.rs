@@ -14,7 +14,8 @@ use crate::config::ArxivConfig;
 use crate::runtime::IngestRuntime;
 use crate::text::url_encode;
 
-static VERSION_SUFFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"v[0-9]+$").expect("static regex"));
+static VERSION_SUFFIX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"v[0-9]+$").expect("static regex"));
 
 /// Polls `export.arxiv.org` newest-first for a configured query.
 pub struct ArxivSource {
@@ -25,15 +26,26 @@ pub struct ArxivSource {
 impl ArxivSource {
     /// Build from config. Fails on an empty query or zero `max_results`.
     pub fn new(cfg: &ArxivConfig, rt: &IngestRuntime) -> anyhow::Result<Self> {
-        anyhow::ensure!(!cfg.search_query.trim().is_empty(), "arxiv source '{}': search_query is empty", cfg.id);
-        anyhow::ensure!(cfg.max_results > 0, "arxiv source '{}': max_results must be > 0", cfg.id);
+        anyhow::ensure!(
+            !cfg.search_query.trim().is_empty(),
+            "arxiv source '{}': search_query is empty",
+            cfg.id
+        );
+        anyhow::ensure!(
+            cfg.max_results > 0,
+            "arxiv source '{}': max_results must be > 0",
+            cfg.id
+        );
         let url = format!(
             "{}?search_query={}&sortBy=submittedDate&sortOrder=descending&max_results={}",
             cfg.base_url,
             url_encode(cfg.search_query.trim()),
             cfg.max_results
         );
-        Ok(ArxivSource { core: SourceCore::new(&cfg.id, SourceKind::Research, cfg.poll_secs, rt), url })
+        Ok(ArxivSource {
+            core: SourceCore::new(&cfg.id, SourceKind::Research, cfg.poll_secs, rt),
+            url,
+        })
     }
 }
 

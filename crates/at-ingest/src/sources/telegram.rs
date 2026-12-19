@@ -30,12 +30,20 @@ pub struct TelegramBotSource {
 impl TelegramBotSource {
     /// `token` is the already-resolved bot token.
     pub fn new(cfg: &TelegramBotConfig, token: String, rt: &IngestRuntime) -> anyhow::Result<Self> {
-        anyhow::ensure!(!token.trim().is_empty(), "telegram_bot '{}': empty token", cfg.id);
+        anyhow::ensure!(
+            !token.trim().is_empty(),
+            "telegram_bot '{}': empty token",
+            cfg.id
+        );
         Ok(TelegramBotSource {
             core: SourceCore::new(&cfg.id, cfg.source_kind, cfg.poll_secs, rt),
             base_url: cfg.base_url.trim_end_matches('/').to_string(),
             token,
-            allowlist: cfg.chat_allowlist.iter().map(|s| s.trim().trim_start_matches('@').to_lowercase()).collect(),
+            allowlist: cfg
+                .chat_allowlist
+                .iter()
+                .map(|s| s.trim().trim_start_matches('@').to_lowercase())
+                .collect(),
             lang: cfg.lang.clone(),
             offset: Mutex::new(None),
         })
@@ -43,7 +51,10 @@ impl TelegramBotSource {
 
     fn allowed(&self, username: Option<&str>, chat_id: &str) -> bool {
         self.allowlist.is_empty()
-            || self.allowlist.iter().any(|a| a == chat_id || username.is_some_and(|u| u.to_lowercase() == *a))
+            || self
+                .allowlist
+                .iter()
+                .any(|a| a == chat_id || username.is_some_and(|u| u.to_lowercase() == *a))
     }
 }
 
@@ -68,15 +79,23 @@ impl Source for TelegramBotSource {
         if let Some(o) = offset {
             url.push_str(&format!("&offset={o}"));
         }
-        let json = self.core.fetch_json(&url, &[], &[self.token.as_str()]).await?;
+        let json = self
+            .core
+            .fetch_json(&url, &[], &[self.token.as_str()])
+            .await?;
         if json.get("ok").and_then(Value::as_bool) != Some(true) {
-            let desc = json.get("description").and_then(Value::as_str).unwrap_or("no description");
+            let desc = json
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("no description");
             anyhow::bail!("{}: Telegram API returned ok=false: {desc}", self.core.id);
         }
         let updates = json
             .get("result")
             .and_then(Value::as_array)
-            .ok_or_else(|| anyhow::anyhow!("{}: Telegram response has no result array", self.core.id))?;
+            .ok_or_else(|| {
+                anyhow::anyhow!("{}: Telegram response has no result array", self.core.id)
+            })?;
 
         let mut max_update: Option<i64> = None;
         let mut cands = Vec::new();
@@ -86,7 +105,9 @@ impl Source for TelegramBotSource {
                 continue;
             };
             max_update = Some(max_update.map_or(uid, |m| m.max(uid)));
-            let Some(msg) = u.get("channel_post").or_else(|| u.get("message")) else { continue };
+            let Some(msg) = u.get("channel_post").or_else(|| u.get("message")) else {
+                continue;
+            };
             let text = msg
                 .get("text")
                 .and_then(Value::as_str)
@@ -95,13 +116,21 @@ impl Source for TelegramBotSource {
             if text.trim().is_empty() {
                 continue;
             }
-            let chat_id = msg.pointer("/chat/id").and_then(scalar_string).unwrap_or_default();
+            let chat_id = msg
+                .pointer("/chat/id")
+                .and_then(scalar_string)
+                .unwrap_or_default();
             let username = msg.pointer("/chat/username").and_then(Value::as_str);
             if !self.allowed(username, &chat_id) {
                 continue;
             }
-            let channel = username.map(str::to_string).or_else(|| Some(chat_id.clone()).filter(|c| !c.is_empty()));
-            let message_id = msg.get("message_id").and_then(scalar_string).unwrap_or_else(|| uid.to_string());
+            let channel = username
+                .map(str::to_string)
+                .or_else(|| Some(chat_id.clone()).filter(|c| !c.is_empty()));
+            let message_id = msg
+                .get("message_id")
+                .and_then(scalar_string)
+                .unwrap_or_else(|| uid.to_string());
             let author = msg
                 .get("author_signature")
                 .and_then(Value::as_str)
@@ -117,7 +146,10 @@ impl Source for TelegramBotSource {
                 title: String::new(),
                 body: text.to_string(),
                 url,
-                published_at: msg.get("date").and_then(Value::as_f64).and_then(from_unix_seconds),
+                published_at: msg
+                    .get("date")
+                    .and_then(Value::as_f64)
+                    .and_then(from_unix_seconds),
                 author,
                 lang: self.lang.clone(),
                 channel,

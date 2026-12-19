@@ -1,0 +1,121 @@
+//! The application config: one TOML file whose top-level tables are the per-crate sections.
+
+use std::path::Path;
+
+use anyhow::Context;
+use at_core::{AssetUniverse, Timestamp, UniverseConfig};
+use at_exec::ExecConfig;
+use at_ingest::IngestConfig;
+use at_platform::PlatformConfig;
+use at_reason::{ExposureGraph, ReasonConfig};
+use at_risk::RiskConfig;
+use at_verify::VerifyConfig;
+use serde::Deserialize;
+
+/// Whole-file config. Unknown top-level tables are rejected so a misspelt section can't be
+/// silently ignored (and its safety settings silently defaulted).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppConfig {
+    pub universe: UniverseConfig,
+    /// Path to the exposure graph TOML, relative to the working directory.
+    #[serde(default = "default_graph_path")]
+    pub graph_path: String,
+    #[serde(default)]
+    pub ingest: IngestConfig,
+    #[serde(default)]
+    pub verify: VerifyConfig,
+    #[serde(default)]
+    pub reasoning: ReasonConfig,
+    #[serde(default)]
+    pub risk: RiskConfig,
+    #[serde(default)]
+    pub execution: ExecConfig,
+    #[serde(default)]
+    pub platform: PlatformConfig,
+    /// Only used by the `replay` command.
+    #[serde(default)]
+    pub replay: Option<ReplayConfig>,
+}
+
+/// A position bought at the start of a replay so that bearish signals have something to act on.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeedPosition {
+    pub symbol: String,
+    pub quantity: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplayConfig {
+    pub from: Timestamp,
+    pub to: Timestamp,
+    #[serde(default = "default_step_secs")]
+    pub step_secs: u64,
+    /// Bought (paper only) at `from`, before the scenario starts.
+    #[serde(default)]
+    pub seed: Vec<SeedPosition>,
+}
+
+fn default_graph_path() -> String {
+    "config/graph.toml".into()
+}
+
+fn default_step_secs() -> u64 {
+    300
+}
+
+impl AppConfig {
+    pub fn load(path: &Path) -> anyhow::Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("reading config {}", path.display()))?;
+        Self::from_toml_str(&text).with_context(|| format!("in config {}", path.display()))
+    }
+
+    pub fn from_toml_str(text: &str) -> anyhow::Result<Self> {
+        let cfg: AppConfig = toml::from_str(text).context("parsing config")?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    /// Validate every section and the cross-section invariants.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        AssetUniverse::from_config(&self.universe).context("[universe]")?;
+        self.ingest.validate().context("[ingest]")?;
+        self.verify.validate().context("[verify]")?;
+        self.reasoning.validate().context("[reasoning]")?;
+        self.risk.validate().context("[risk]")?;
+        self.execution.validate().context("[execution]")?;
+        self.platform.validate().context("[platform]")?;
+        anyhow::ensure!(
+            (self.execution.starting_cash - self.execution.paper.starting_cash).abs() < 1e-9,
+            "execution.starting_cash ({}) must equal execution.paper.starting_cash ({}) or reconciliation fails",
+            self.execution.starting_cash,
+            self.execution.paper.starting_cash
+        );
+        if let Some(r) = &self.replay {
+            anyhow::ensure!(r.from < r.to, "[replay] from must be before to");
+            anyhow::ensure!(r.step_secs > 0, "[replay] step_secs must be > 0");
+            for s in &r.seed {
+                anyhow::ensure!(
+                    s.quantity.is_finite() && s.quantity > 0.0,
+                    "[replay] seed {}: quantity must be > 0",
+                    s.symbol
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub fn universe(&self) -> anyhow::Result<AssetUniverse> {
+        AssetUniverse::from_config(&self.universe)
+    }
+
+    pub fn load_graph(&self, universe: &AssetUniverse) -> anyhow::Result<ExposureGraph> {
+        let text = std::fs::read_to_string(&self.graph_path)
+            .with_context(|| format!("reading exposure graph {}", self.graph_path))?;
+        ExposureGraph::from_toml_str(&text, universe)
+            .with_context(|| format!("in graph {}", self.graph_path))
+    }
+}

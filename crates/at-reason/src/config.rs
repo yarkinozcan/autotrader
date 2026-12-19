@@ -105,7 +105,10 @@ impl ReasonConfig {
         let unit = |name: &str, v: f64, lo_open: bool| -> anyhow::Result<()> {
             let lo_ok = if lo_open { v > 0.0 } else { v >= 0.0 };
             if !v.is_finite() || !lo_ok || v > 1.0 {
-                anyhow::bail!("reasoning.{name} must be within {}0, 1], got {v}", if lo_open { "(" } else { "[" });
+                anyhow::bail!(
+                    "reasoning.{name} must be within {}0, 1], got {v}",
+                    if lo_open { "(" } else { "[" }
+                );
             }
             Ok(())
         };
@@ -116,9 +119,13 @@ impl ReasonConfig {
         unit("min_impact", self.min_impact, false)?;
         unit("min_confidence", self.min_confidence, false)?;
         if self.max_candidates == 0 || self.max_candidates > 20 {
-            anyhow::bail!("reasoning.max_candidates must be 1..=20, got {}", self.max_candidates);
+            anyhow::bail!(
+                "reasoning.max_candidates must be 1..=20, got {}",
+                self.max_candidates
+            );
         }
-        if !self.reanalysis_credibility_delta.is_finite() || self.reanalysis_credibility_delta < 0.0 {
+        if !self.reanalysis_credibility_delta.is_finite() || self.reanalysis_credibility_delta < 0.0
+        {
             anyhow::bail!("reasoning.reanalysis_credibility_delta must be >= 0");
         }
         if !self.default_daily_vol.is_finite() || self.default_daily_vol <= 0.0 {
@@ -158,7 +165,8 @@ mod tests {
 
     #[test]
     fn partial_toml_uses_defaults() {
-        let c: ReasonConfig = toml::from_str("min_confidence = 0.5\n[llm]\nprovider = \"anthropic\"").unwrap();
+        let c: ReasonConfig =
+            toml::from_str("min_confidence = 0.5\n[llm]\nprovider = \"anthropic\"").unwrap();
         assert_eq!(c.min_confidence, 0.5);
         assert_eq!(c.llm.provider, LlmProvider::Anthropic);
         assert_eq!(c.llm.fast_model, "claude-haiku-5-5");

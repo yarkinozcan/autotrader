@@ -23,7 +23,11 @@ pub struct RedditSource {
 impl RedditSource {
     /// Fails on an empty or syntactically invalid subreddit list.
     pub fn new(cfg: &RedditConfig, rt: &IngestRuntime) -> anyhow::Result<Self> {
-        anyhow::ensure!(!cfg.subreddits.is_empty(), "reddit '{}': subreddits is empty", cfg.id);
+        anyhow::ensure!(
+            !cfg.subreddits.is_empty(),
+            "reddit '{}': subreddits is empty",
+            cfg.id
+        );
         for s in &cfg.subreddits {
             anyhow::ensure!(
                 !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
@@ -31,13 +35,25 @@ impl RedditSource {
                 cfg.id
             );
         }
-        anyhow::ensure!((1..=100).contains(&cfg.limit), "reddit '{}': limit must be in 1..=100", cfg.id);
+        anyhow::ensure!(
+            (1..=100).contains(&cfg.limit),
+            "reddit '{}': limit must be in 1..=100",
+            cfg.id
+        );
         let base_url = cfg.base_url.trim_end_matches('/').to_string();
         Ok(RedditSource {
             core: SourceCore::new(&cfg.id, cfg.source_kind, cfg.poll_secs, rt),
-            url: format!("{}/r/{}/new.json?limit={}&raw_json=1", base_url, cfg.subreddits.join("+"), cfg.limit),
+            url: format!(
+                "{}/r/{}/new.json?limit={}&raw_json=1",
+                base_url,
+                cfg.subreddits.join("+"),
+                cfg.limit
+            ),
             base_url,
-            user_agent: cfg.user_agent.clone().unwrap_or_else(|| rt.user_agent.clone()),
+            user_agent: cfg
+                .user_agent
+                .clone()
+                .unwrap_or_else(|| rt.user_agent.clone()),
         })
     }
 }
@@ -58,12 +74,20 @@ impl Source for RedditSource {
         let children = json
             .pointer("/data/children")
             .and_then(Value::as_array)
-            .ok_or_else(|| anyhow::anyhow!("{}: reddit listing has no data.children array", self.core.id))?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}: reddit listing has no data.children array",
+                    self.core.id
+                )
+            })?;
         let mut cands = Vec::new();
         for ch in children {
             let Some(d) = ch.get("data") else { continue };
             let s = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-            let name = d.get("name").and_then(scalar_string).or_else(|| d.get("id").and_then(scalar_string));
+            let name = d
+                .get("name")
+                .and_then(scalar_string)
+                .or_else(|| d.get("id").and_then(scalar_string));
             let Some(key) = name else { continue };
             let subreddit = s("subreddit");
             let permalink = s("permalink");
@@ -77,7 +101,10 @@ impl Source for RedditSource {
                 title: s("title"),
                 body: s("selftext"),
                 url,
-                published_at: d.get("created_utc").and_then(Value::as_f64).and_then(from_unix_seconds),
+                published_at: d
+                    .get("created_utc")
+                    .and_then(Value::as_f64)
+                    .and_then(from_unix_seconds),
                 author: Some(s("author")).filter(|a| !a.is_empty() && a != "[deleted]"),
                 lang: None,
                 channel: Some(subreddit).filter(|c| !c.is_empty()),

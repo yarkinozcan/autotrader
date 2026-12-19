@@ -64,7 +64,10 @@ impl InMemoryMarketData {
     }
 
     pub fn update_quote(&self, q: Quote) {
-        self.quotes.write().expect("md poisoned").insert(q.symbol.clone(), q);
+        self.quotes
+            .write()
+            .expect("md poisoned")
+            .insert(q.symbol.clone(), q);
     }
 
     /// Insert a bar keeping per-symbol bars sorted by start; replaces a bar with the same start.
@@ -79,23 +82,43 @@ impl InMemoryMarketData {
 
     /// Convenience for tests: set a quote with last = bid = ask = price.
     pub fn set_price(&self, symbol: &str, price: f64, at: Timestamp) {
-        self.update_quote(Quote { symbol: symbol.to_string(), bid: Some(price), ask: Some(price), last: price, at });
+        self.update_quote(Quote {
+            symbol: symbol.to_string(),
+            bid: Some(price),
+            ask: Some(price),
+            last: price,
+            at,
+        });
     }
 
     pub fn symbols(&self) -> Vec<String> {
-        self.quotes.read().expect("md poisoned").keys().cloned().collect()
+        self.quotes
+            .read()
+            .expect("md poisoned")
+            .keys()
+            .cloned()
+            .collect()
     }
 }
 
 impl MarketData for InMemoryMarketData {
     fn quote(&self, symbol: &str) -> Option<Quote> {
-        self.quotes.read().expect("md poisoned").get(symbol).cloned()
+        self.quotes
+            .read()
+            .expect("md poisoned")
+            .get(symbol)
+            .cloned()
     }
 
     fn bars(&self, symbol: &str, from: Timestamp, to: Timestamp) -> Vec<Bar> {
         let g = self.bars.read().expect("md poisoned");
         g.get(symbol)
-            .map(|v| v.iter().filter(|b| b.start >= from && b.start <= to).cloned().collect())
+            .map(|v| {
+                v.iter()
+                    .filter(|b| b.start >= from && b.start <= to)
+                    .cloned()
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -130,7 +153,9 @@ pub fn to_base(md: &dyn MarketData, amount: f64, currency: &str, base: &str) -> 
         return Some(amount);
     }
     let pair = format!("{}{}", currency.to_uppercase(), base.to_uppercase());
-    md.quote(&pair).map(|q| amount * q.mid()).filter(|v| v.is_finite())
+    md.quote(&pair)
+        .map(|q| amount * q.mid())
+        .filter(|v| v.is_finite())
 }
 
 /// Trading-hours oracle. Implemented by at-exec::StandardCalendar.

@@ -84,7 +84,10 @@ impl KillSwitch {
             }
         }
         if !file_existed {
-            let record = KillRecord { reason: reason.to_string(), at };
+            let record = KillRecord {
+                reason: reason.to_string(),
+                at,
+            };
             let written = serde_json::to_string_pretty(&record)
                 .map_err(std::io::Error::other)
                 .and_then(|s| std::fs::write(&self.path, s));

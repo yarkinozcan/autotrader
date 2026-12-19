@@ -19,9 +19,9 @@ use std::time::Duration as StdDuration;
 use async_trait::async_trait;
 use at_core::{
     new_id, to_base, AssetUniverse, BrokerAck, BrokerAdapter, BrokerFill, Clock, ExecStatus,
-    ExecutionReport, Executor, Fill, Id, MarketCalendar, MarketData, Order, OrderIntent,
-    OrderStatus, OrderType, PortfolioSnapshot, PositionMismatch, ReconcileReport, Timestamp,
-    Urgency, Venue,
+    ExecutionReport, Executor, Fill, Id, IntentKind, MarketCalendar, MarketData, Order,
+    OrderIntent, OrderStatus, OrderType, PortfolioSnapshot, PositionMismatch, ReconcileReport,
+    Timestamp, Urgency, Venue,
 };
 use chrono::Duration;
 use tokio::sync::Mutex;
@@ -41,6 +41,8 @@ const FILL_EPS: f64 = 1e-9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
+    /// Rotate leg waiting for the Reduce legs of its decision to resolve.
+    Waiting,
     /// Waiting for `release_at` (not_before / venue open).
     Scheduled,
     /// Orders created; slices or fills pending.
@@ -70,6 +72,8 @@ struct IntentRecord {
     failure: Option<String>,
     expired: bool,
     outcome: Option<ExecStatus>,
+    /// Rotate legs: expiry window that starts when the parent reductions resolve.
+    waiting_window: Option<Duration>,
 }
 
 impl IntentRecord {
@@ -88,13 +92,14 @@ impl IntentRecord {
             failure: None,
             expired: false,
             outcome: None,
+            waiting_window: None,
         }
     }
 
     fn status(&self) -> ExecStatus {
         match (self.phase, self.outcome) {
             (Phase::Finished, Some(s)) => s,
-            (Phase::Scheduled, _) => ExecStatus::Scheduled,
+            (Phase::Scheduled | Phase::Waiting, _) => ExecStatus::Scheduled,
             _ if self.filled_qty > 0.0 => ExecStatus::Partial,
             _ => ExecStatus::Scheduled,
         }
@@ -295,9 +300,13 @@ impl ExecutionEngine {
 
     fn order_params(intent: &OrderIntent, venue: Venue) -> (OrderType, Option<f64>) {
         let limit = intent.limit_price;
+        // TEFAS executes at an unknown next NAV: a limit cannot be expressed, so always send a
+        // Market (NAV) order without a limit price.
+        if venue == Venue::Tefas {
+            return (OrderType::Market, None);
+        }
         let ty = match (venue, intent.urgency, limit) {
             (_, _, None) => OrderType::Market,
-            (Venue::Tefas, _, Some(_)) => OrderType::Limit,
             (_, Urgency::Urgent, Some(_)) => OrderType::Ioc,
             (_, Urgency::Normal, Some(_)) => OrderType::Limit,
         };
@@ -326,6 +335,36 @@ impl ExecutionEngine {
                 return Self::reject_unrouted(st, intent, ExecStatus::Rejected, reason, now);
             }
         };
+        let depends = intent.kind == IntentKind::Rotate
+            && st.intents.values().any(|r| {
+                r.intent.decision_id == intent.decision_id && r.intent.kind == IntentKind::Reduce
+            });
+        if depends {
+            let start = intent
+                .not_before
+                .map_or(intent.created_at, |nb| nb.max(intent.created_at));
+            let window = intent.expires_at - start;
+            if window <= Duration::zero() {
+                return Self::reject_unrouted(
+                    st,
+                    intent,
+                    ExecStatus::Expired,
+                    "intent already expired".to_string(),
+                    now,
+                );
+            }
+            let mut rec = IntentRecord::new(intent, Some(route));
+            rec.phase = Phase::Waiting;
+            rec.waiting_window = Some(window);
+            st.intents.insert(id, rec);
+            st.active.push(id);
+            let mut touch = Touch::default();
+            touch
+                .notes
+                .push("waiting for reduction legs of the same decision".to_string());
+            self.resolve_rotate(st, id, now, &mut touch).await;
+            return Self::report(st, id, now, touch);
+        }
         if intent.expires_at <= now {
             return Self::reject_unrouted(
                 st,
@@ -396,6 +435,7 @@ impl ExecutionEngine {
             rec.outcome = Some(status);
             rec.next_slice = rec.slices.len();
         }
+        st.active.retain(|a| *a != id);
         touch.notes.push(reason);
     }
 
@@ -431,6 +471,12 @@ impl ExecutionEngine {
             return Self::reject_record(st, id, ExecStatus::Rejected, reason, touch);
         };
         let (order_type, limit) = Self::order_params(&intent, route.venue);
+        if route.venue == Venue::Tefas && intent.limit_price.is_some() {
+            touch.notes.push(
+                "intent limit not applicable to TEFAS NAV pricing; sent as market (NAV) order"
+                    .to_string(),
+            );
+        }
         let twap = intent.urgency == Urgency::Normal
             && route.venue != Venue::Tefas
             && self.cfg.twap_slices >= 2
@@ -780,6 +826,97 @@ impl ExecutionEngine {
         Ok(fill)
     }
 
+    // ---------------------------------------------------------------- rotate dependency
+
+    /// Release a waiting Rotate once every Reduce of its decision has resolved: scale it by the
+    /// filled fraction of the Reduce notional, or reject it if nothing filled.
+    async fn resolve_rotate(&self, st: &mut State, id: Id, now: Timestamp, touch: &mut Touch) {
+        let Some(rec) = st.intents.get(&id) else {
+            return;
+        };
+        if rec.phase != Phase::Waiting {
+            return;
+        }
+        let (decision, symbol, orig_qty) = (
+            rec.intent.decision_id,
+            rec.intent.symbol.clone(),
+            rec.intent.quantity,
+        );
+        let window = rec.waiting_window.unwrap_or_else(Duration::zero);
+        let (mut total, mut filled) = (0.0, 0.0);
+        for r in st.intents.values() {
+            if r.intent.id == id
+                || r.intent.decision_id != decision
+                || r.intent.kind != IntentKind::Reduce
+            {
+                continue;
+            }
+            if r.phase != Phase::Finished {
+                return; // still unresolved
+            }
+            total += r.intent.quantity * r.intent.reference_price;
+            filled += r.filled_qty * r.intent.reference_price;
+        }
+        let ratio = filled / total;
+        let fraction = if total > 0.0 && ratio.is_finite() {
+            ratio.min(1.0)
+        } else {
+            0.0
+        };
+        let qty = self
+            .universe
+            .get(&symbol)
+            .map_or(0.0, |a| a.round_qty(orig_qty * fraction));
+        if fraction <= 0.0 || qty <= 0.0 {
+            return Self::reject_record(
+                st,
+                id,
+                ExecStatus::Rejected,
+                "parent reduction did not fill".to_string(),
+                touch,
+            );
+        }
+        if let Some(rec) = st.intents.get_mut(&id) {
+            rec.intent.quantity = qty;
+            rec.intent.expires_at = now + window;
+            rec.phase = Phase::Scheduled;
+        }
+        touch.notes.push(format!(
+            "parent reduction filled {:.1}% of notional; rotate quantity scaled {orig_qty} -> {qty}",
+            fraction * 100.0
+        ));
+        self.admit_record(st, id, now, touch).await;
+    }
+
+    /// Scheduling tail for an intent that already has a record (used after a rotate resolves).
+    async fn admit_record(&self, st: &mut State, id: Id, now: Timestamp, touch: &mut Touch) {
+        let Some(rec) = st.intents.get(&id) else {
+            return;
+        };
+        let Some(route) = rec.route else { return };
+        let (not_before, expires_at) = (rec.intent.not_before, rec.intent.expires_at);
+        let earliest = not_before.map_or(now, |nb| nb.max(now));
+        let release = self.calendar.next_open(route.venue, earliest);
+        if release >= expires_at {
+            return Self::reject_record(
+                st,
+                id,
+                ExecStatus::Expired,
+                format!("cannot execute before expiry (earliest {release})"),
+                touch,
+            );
+        }
+        if release > now {
+            if let Some(rec) = st.intents.get_mut(&id) {
+                rec.release_at = Some(release);
+            }
+            touch.notes.push(format!("scheduled until {release}"));
+        } else {
+            self.start_working(st, id, now, touch).await;
+            self.settle(st, id, now, touch);
+        }
+    }
+
     // ---------------------------------------------------------------- tick
 
     async fn process_intent(
@@ -793,6 +930,16 @@ impl ExecutionEngine {
             let rec = st.intents.get(&id)?;
             (rec.intent.expires_at, rec.phase)
         };
+        match phase_before {
+            Phase::Finished => return None,
+            Phase::Waiting => {
+                self.resolve_rotate(st, id, now, &mut touch).await;
+                let phase_after = st.intents.get(&id).map(|r| r.phase)?;
+                return (touch.changed() || phase_before != phase_after)
+                    .then(|| Self::report(st, id, now, touch));
+            }
+            _ => {}
+        }
         // Poll first so a fill that raced with expiry is booked rather than cancelled.
         self.poll_pending(st, id, now, &mut touch).await;
         if expires_at <= now {
@@ -863,6 +1010,14 @@ impl ExecutionEngine {
     /// TEFAS orders are exempt: once accepted they are committed to the next NAV (a fund order
     /// placed on Friday legitimately fills on Monday, past a 24 h intent TTL).
     async fn expire_intent(&self, st: &mut State, id: Id, now: Timestamp, touch: &mut Touch) {
+        // Once the broker holds a TEFAS order the intent never expires on its own: its status
+        // follows the order.
+        let committed = st.intents.get(&id).is_some_and(|r| {
+            r.route.is_some_and(|rt| rt.venue == Venue::Tefas) && !r.orders.is_empty()
+        });
+        if committed {
+            return;
+        }
         if let Some(rec) = st.intents.get_mut(&id) {
             if !rec.expired {
                 rec.expired = true;
@@ -1119,7 +1274,7 @@ impl Executor for ExecutionEngine {
             .count()
             + st.intents
                 .values()
-                .filter(|r| r.phase == Phase::Scheduled)
+                .filter(|r| matches!(r.phase, Phase::Scheduled | Phase::Waiting))
                 .count();
         let at = self.clock.now();
         st.ledger.snapshot(

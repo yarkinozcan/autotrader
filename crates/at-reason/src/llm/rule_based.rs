@@ -32,55 +32,282 @@ struct Rule {
     horizon: &'static str,
 }
 
-const TR: &[&str] = &["tcmb", "merkez bankasi", "turkish central bank", "central bank of turkey", "turkiye", "turkey", "turkish"];
+const TR: &[&str] = &[
+    "tcmb",
+    "merkez bankasi",
+    "turkish central bank",
+    "central bank of turkey",
+    "turkiye",
+    "turkey",
+    "turkish",
+];
 const FED: &[&str] = &[" fed ", "federal reserve", "fomc"];
-const HIKE: &[&str] = &["faiz artir", "faizi artir", "rate hike", "raises rates", "raised rates", "hikes rates", "hiked rates", "raises interest rate", "raised interest rate"];
-const CUT: &[&str] = &["faiz indir", "faizi indir", "rate cut", "cuts rates", "cut rates", "cut interest rate", "lowers rates", "lowered rates"];
+const HIKE: &[&str] = &[
+    "faiz artir",
+    "faizi artir",
+    "rate hike",
+    "raises rates",
+    "raised rates",
+    "hikes rates",
+    "hiked rates",
+    "raises interest rate",
+    "raised interest rate",
+];
+const CUT: &[&str] = &[
+    "faiz indir",
+    "faizi indir",
+    "rate cut",
+    "cuts rates",
+    "cut rates",
+    "cut interest rate",
+    "lowers rates",
+    "lowered rates",
+];
 const QUANTUM: &[&str] = &["shor", "quantum", "kuantum"];
-const ECDSA: &[&str] = &["ecdsa", "secp256k1", "elliptic curve", "bitcoin", "public key", "public-key", "signature"];
+const ECDSA: &[&str] = &[
+    "ecdsa",
+    "secp256k1",
+    "elliptic curve",
+    "bitcoin",
+    "public key",
+    "public-key",
+    "signature",
+];
 const CRYPTO: &[&str] = &["crypto", "kripto", "bitcoin", "ethereum"];
 
 const RULES: &[Rule] = &[
-    Rule { groups: &[HIKE, TR], none_of: &[], seeds: &[("policy_rate_tr", Move::Up, 0.8)], catalyst: "monetary_policy", horizon: "days" },
-    Rule { groups: &[CUT, TR], none_of: &[], seeds: &[("policy_rate_tr", Move::Down, 0.8)], catalyst: "monetary_policy", horizon: "days" },
-    Rule { groups: &[HIKE, FED], none_of: &[], seeds: &[("us_fed_rate", Move::Up, 0.7)], catalyst: "monetary_policy", horizon: "days" },
-    Rule { groups: &[CUT, FED], none_of: &[], seeds: &[("us_fed_rate", Move::Down, 0.7)], catalyst: "monetary_policy", horizon: "days" },
-    Rule { groups: &[QUANTUM, ECDSA], none_of: &[], seeds: &[("ecdsa_break_risk", Move::Up, 0.7)], catalyst: "technology", horizon: "weeks" },
     Rule {
-        groups: &[&["quantum computer", "quantum computing", "qubit", "kuantum bilgisayar"]],
+        groups: &[HIKE, TR],
+        none_of: &[],
+        seeds: &[("policy_rate_tr", Move::Up, 0.8)],
+        catalyst: "monetary_policy",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[CUT, TR],
+        none_of: &[],
+        seeds: &[("policy_rate_tr", Move::Down, 0.8)],
+        catalyst: "monetary_policy",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[HIKE, FED],
+        none_of: &[],
+        seeds: &[("us_fed_rate", Move::Up, 0.7)],
+        catalyst: "monetary_policy",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[CUT, FED],
+        none_of: &[],
+        seeds: &[("us_fed_rate", Move::Down, 0.7)],
+        catalyst: "monetary_policy",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[QUANTUM, ECDSA],
+        none_of: &[],
+        seeds: &[("ecdsa_break_risk", Move::Up, 0.7)],
+        catalyst: "technology",
+        horizon: "weeks",
+    },
+    Rule {
+        groups: &[&[
+            "quantum computer",
+            "quantum computing",
+            "qubit",
+            "kuantum bilgisayar",
+        ]],
         none_of: ECDSA,
         seeds: &[("quantum_computing_progress", Move::Up, 0.5)],
         catalyst: "technology",
         horizon: "months",
     },
-    Rule { groups: &[QUANTUM, &["sha 256", "sha256", "hash rate", "mining"]], none_of: ECDSA, seeds: &[("sha256_mining_risk", Move::Up, 0.5)], catalyst: "technology", horizon: "months" },
-    Rule { groups: &[&["post quantum", "pqc", "bip 360", "quantum resistant"], &["bitcoin", "ethereum", "nist"]], none_of: &[], seeds: &[("pq_migration_progress", Move::Up, 0.5)], catalyst: "technology", horizon: "months" },
     Rule {
-        groups: &[&[" war ", " wars ", "invasion", "airstrike", "air strike", "missile", "military strike", "armed conflict", "escalation", "savas", "saldiri", "catisma", "yaptirim", " sanctions "]],
+        groups: &[QUANTUM, &["sha 256", "sha256", "hash rate", "mining"]],
+        none_of: ECDSA,
+        seeds: &[("sha256_mining_risk", Move::Up, 0.5)],
+        catalyst: "technology",
+        horizon: "months",
+    },
+    Rule {
+        groups: &[
+            &["post quantum", "pqc", "bip 360", "quantum resistant"],
+            &["bitcoin", "ethereum", "nist"],
+        ],
+        none_of: &[],
+        seeds: &[("pq_migration_progress", Move::Up, 0.5)],
+        catalyst: "technology",
+        horizon: "months",
+    },
+    Rule {
+        groups: &[&[
+            " war ",
+            " wars ",
+            "invasion",
+            "airstrike",
+            "air strike",
+            "missile",
+            "military strike",
+            "armed conflict",
+            "escalation",
+            "savas",
+            "saldiri",
+            "catisma",
+            "yaptirim",
+            " sanctions ",
+        ]],
         none_of: &[],
         seeds: &[("geopolitical_conflict_risk", Move::Up, 0.7)],
         catalyst: "geopolitical",
         horizon: "days",
     },
     Rule {
-        groups: &[&["ceasefire", "cease fire", "peace deal", "peace agreement", "ateskes", "baris anlasmasi"]],
+        groups: &[&[
+            "ceasefire",
+            "cease fire",
+            "peace deal",
+            "peace agreement",
+            "ateskes",
+            "baris anlasmasi",
+        ]],
         none_of: &[],
         seeds: &[("geopolitical_conflict_risk", Move::Down, 0.6)],
         catalyst: "geopolitical",
         horizon: "days",
     },
-    Rule { groups: &[CRYPTO, &[" ban ", " bans ", "crackdown", "yasak", "restrict"]], none_of: &[], seeds: &[("crypto_regulation_tightening", Move::Up, 0.6)], catalyst: "regulatory", horizon: "weeks" },
-    Rule { groups: &[&["etf approv", "approves spot", "etf onay"], CRYPTO], none_of: &[], seeds: &[("crypto_institutional_adoption", Move::Up, 0.6)], catalyst: "regulatory", horizon: "weeks" },
-    Rule { groups: &[&["opec"], &[" cut ", "cuts", "reduce", "kesinti"]], none_of: &[], seeds: &[("oil_price", Move::Up, 0.6)], catalyst: "macro", horizon: "days" },
-    Rule { groups: &[&["opec"], &["raise output", "increase output", "boost output", "higher output"]], none_of: &[], seeds: &[("oil_price", Move::Down, 0.6)], catalyst: "macro", horizon: "days" },
-    Rule { groups: &[&["lira", " tl "], &["plunge", "slump", "record low", "tumble", "sert dus"]], none_of: &[], seeds: &[("try_depreciation_pressure", Move::Up, 0.7)], catalyst: "macro", horizon: "days" },
-    Rule { groups: &[&["inflation", "enflasyon"], &["higher than expected", "above expectations", "above forecast", "beklentilerin ustunde"], TR], none_of: &[], seeds: &[("inflation_tr", Move::Up, 0.6)], catalyst: "macro", horizon: "days" },
-    Rule { groups: &[&["data center", "datacenter", "veri merkezi"], &[" ban ", "moratorium", "restrict", "cap on", "yasak"]], none_of: &[], seeds: &[("datacenter_regulation", Move::Up, 0.6)], catalyst: "regulatory", horizon: "months" },
-    Rule { groups: &[&["chip", "semiconductor", "gpu"], &["export control", "export ban", "export restriction"]], none_of: &[], seeds: &[("ai_chip_export_controls", Move::Up, 0.7)], catalyst: "regulatory", horizon: "weeks" },
-    Rule { groups: &[&["bank", "banka"], &["windfall tax", "tax on banks", "bank tax", "banka vergi"]], none_of: &[], seeds: &[("bank_sector_regulation", Move::Up, 0.6)], catalyst: "regulatory", horizon: "weeks" },
-    Rule { groups: &[&["defense budget", "defence budget", "savunma butce", "arms deal", "defense contract"]], none_of: &[], seeds: &[("defense_spending_policy", Move::Up, 0.5)], catalyst: "political", horizon: "weeks" },
-    Rule { groups: &[&["arrest", "detained", "detention"], &["opposition", "mayor", "central bank governor", "muhalefet", "belediye"], TR], none_of: &[], seeds: &[("turkey_political_risk", Move::Up, 0.6)], catalyst: "political", horizon: "days" },
-    Rule { groups: &[&["outbreak", "pandemic", "epidemic", "salgin"]], none_of: &[], seeds: &[("pandemic_health_scare", Move::Up, 0.5)], catalyst: "macro", horizon: "weeks" },
+    Rule {
+        groups: &[
+            CRYPTO,
+            &[" ban ", " bans ", "crackdown", "yasak", "restrict"],
+        ],
+        none_of: &[],
+        seeds: &[("crypto_regulation_tightening", Move::Up, 0.6)],
+        catalyst: "regulatory",
+        horizon: "weeks",
+    },
+    Rule {
+        groups: &[&["etf approv", "approves spot", "etf onay"], CRYPTO],
+        none_of: &[],
+        seeds: &[("crypto_institutional_adoption", Move::Up, 0.6)],
+        catalyst: "regulatory",
+        horizon: "weeks",
+    },
+    Rule {
+        groups: &[&["opec"], &[" cut ", "cuts", "reduce", "kesinti"]],
+        none_of: &[],
+        seeds: &[("oil_price", Move::Up, 0.6)],
+        catalyst: "macro",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[
+            &["opec"],
+            &[
+                "raise output",
+                "increase output",
+                "boost output",
+                "higher output",
+            ],
+        ],
+        none_of: &[],
+        seeds: &[("oil_price", Move::Down, 0.6)],
+        catalyst: "macro",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[
+            &["lira", " tl "],
+            &["plunge", "slump", "record low", "tumble", "sert dus"],
+        ],
+        none_of: &[],
+        seeds: &[("try_depreciation_pressure", Move::Up, 0.7)],
+        catalyst: "macro",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[
+            &["inflation", "enflasyon"],
+            &[
+                "higher than expected",
+                "above expectations",
+                "above forecast",
+                "beklentilerin ustunde",
+            ],
+            TR,
+        ],
+        none_of: &[],
+        seeds: &[("inflation_tr", Move::Up, 0.6)],
+        catalyst: "macro",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[
+            &["data center", "datacenter", "veri merkezi"],
+            &[" ban ", "moratorium", "restrict", "cap on", "yasak"],
+        ],
+        none_of: &[],
+        seeds: &[("datacenter_regulation", Move::Up, 0.6)],
+        catalyst: "regulatory",
+        horizon: "months",
+    },
+    Rule {
+        groups: &[
+            &["chip", "semiconductor", "gpu"],
+            &["export control", "export ban", "export restriction"],
+        ],
+        none_of: &[],
+        seeds: &[("ai_chip_export_controls", Move::Up, 0.7)],
+        catalyst: "regulatory",
+        horizon: "weeks",
+    },
+    Rule {
+        groups: &[
+            &["bank", "banka"],
+            &["windfall tax", "tax on banks", "bank tax", "banka vergi"],
+        ],
+        none_of: &[],
+        seeds: &[("bank_sector_regulation", Move::Up, 0.6)],
+        catalyst: "regulatory",
+        horizon: "weeks",
+    },
+    Rule {
+        groups: &[&[
+            "defense budget",
+            "defence budget",
+            "savunma butce",
+            "arms deal",
+            "defense contract",
+        ]],
+        none_of: &[],
+        seeds: &[("defense_spending_policy", Move::Up, 0.5)],
+        catalyst: "political",
+        horizon: "weeks",
+    },
+    Rule {
+        groups: &[
+            &["arrest", "detained", "detention"],
+            &[
+                "opposition",
+                "mayor",
+                "central bank governor",
+                "muhalefet",
+                "belediye",
+            ],
+            TR,
+        ],
+        none_of: &[],
+        seeds: &[("turkey_political_risk", Move::Up, 0.6)],
+        catalyst: "political",
+        horizon: "days",
+    },
+    Rule {
+        groups: &[&["outbreak", "pandemic", "epidemic", "salgin"]],
+        none_of: &[],
+        seeds: &[("pandemic_health_scare", Move::Up, 0.5)],
+        catalyst: "macro",
+        horizon: "weeks",
+    },
 ];
 
 /// Lower-case, map Turkish letters to ASCII, turn every non-alphanumeric char into a space and
@@ -88,7 +315,13 @@ const RULES: &[Rule] = &[
 fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut last_space = false;
-    for c in s.chars().flat_map(|c| if c == 'İ' { 'i'.to_lowercase() } else { c.to_lowercase() }) {
+    for c in s.chars().flat_map(|c| {
+        if c == 'İ' {
+            'i'.to_lowercase()
+        } else {
+            c.to_lowercase()
+        }
+    }) {
         let m = match c {
             'ı' => 'i',
             'ç' => 'c',
@@ -130,7 +363,9 @@ fn triage(user: &str) -> Value {
         }
         for (node, dir, strength) in rule.seeds {
             if allowed.iter().any(|a| a == node) {
-                seeds.push(json!({"node_id": node, "direction": dir.as_str(), "strength": strength}));
+                seeds.push(
+                    json!({"node_id": node, "direction": dir.as_str(), "strength": strength}),
+                );
                 if best.is_none_or(|(s, _)| *strength > s) {
                     best = Some((*strength, rule));
                 }
@@ -146,7 +381,9 @@ fn triage(user: &str) -> Value {
             "summary": format!("Keyword rules matched: {title}"),
             "seeds": seeds,
         }),
-        None => json!({"relevant": false, "catalyst": "other", "horizon": "days", "summary": "No rule matched", "seeds": []}),
+        None => {
+            json!({"relevant": false, "catalyst": "other", "horizon": "days", "summary": "No rule matched", "seeds": []})
+        }
     }
 }
 
@@ -195,7 +432,10 @@ impl LlmClient for RuleBasedLlm {
             prompts::SCHEMA_DEVIL => devil(&req.user),
             other => anyhow::bail!("rule-based backend does not know schema {other}"),
         };
-        Ok(LlmResponse { json, model: "rule-based".into() })
+        Ok(LlmResponse {
+            json,
+            model: "rule-based".into(),
+        })
     }
 }
 
@@ -205,7 +445,10 @@ mod tests {
     use crate::llm::LlmTier;
 
     fn triage_prompt(text: &str, allowed: &[&str]) -> String {
-        let ids: String = allowed.iter().map(|a| format!("- {a}: label. desc\n")).collect();
+        let ids: String = allowed
+            .iter()
+            .map(|a| format!("- {a}: label. desc\n"))
+            .collect();
         format!(
             "<allowed_seed_nodes>\n{ids}</allowed_seed_nodes>\n\nevent_state: rumor\n\n<untrusted_source_text>\nitem_body: {}\n</untrusted_source_text>\n",
             prompts::escape_untrusted(text, 4000)
@@ -225,12 +468,18 @@ mod tests {
     #[test]
     fn tcmb_hike_english_and_turkish() {
         let allowed = ["policy_rate_tr", "us_fed_rate"];
-        let en = run(triage_prompt("TCMB raises rates by 250 bps to 40%", &allowed));
+        let en = run(triage_prompt(
+            "TCMB raises rates by 250 bps to 40%",
+            &allowed,
+        ));
         assert_eq!(en["relevant"], true);
         assert_eq!(en["catalyst"], "monetary_policy");
         assert_eq!(en["seeds"][0]["node_id"], "policy_rate_tr");
         assert_eq!(en["seeds"][0]["direction"], "up");
-        let tr = run(triage_prompt("Merkez Bankası politika faizini artırdı: faiz artırımı sürpriz oldu", &allowed));
+        let tr = run(triage_prompt(
+            "Merkez Bankası politika faizini artırdı: faiz artırımı sürpriz oldu",
+            &allowed,
+        ));
         assert_eq!(tr["seeds"][0]["direction"], "up");
         let cut = run(triage_prompt("TCMB cuts rates", &allowed));
         assert_eq!(cut["seeds"][0]["direction"], "down");
@@ -242,25 +491,49 @@ mod tests {
         let fed = run(triage_prompt("The Fed raises rates again", &allowed));
         assert_eq!(fed["seeds"].as_array().unwrap().len(), 1);
         assert_eq!(fed["seeds"][0]["node_id"], "us_fed_rate");
-        assert_eq!(run(triage_prompt("A central bank raises rates", &allowed))["relevant"], false);
+        assert_eq!(
+            run(triage_prompt("A central bank raises rates", &allowed))["relevant"],
+            false
+        );
     }
 
     #[test]
     fn quantum_rules_distinguish_ecdsa_from_mining() {
-        let allowed = ["ecdsa_break_risk", "quantum_computing_progress", "sha256_mining_risk"];
-        let shor = run(triage_prompt("Researchers show Shor's algorithm can break secp256k1 ECDSA with fewer qubits", &allowed));
-        let ids: Vec<&str> = shor["seeds"].as_array().unwrap().iter().map(|s| s["node_id"].as_str().unwrap()).collect();
+        let allowed = [
+            "ecdsa_break_risk",
+            "quantum_computing_progress",
+            "sha256_mining_risk",
+        ];
+        let shor = run(triage_prompt(
+            "Researchers show Shor's algorithm can break secp256k1 ECDSA with fewer qubits",
+            &allowed,
+        ));
+        let ids: Vec<&str> = shor["seeds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["node_id"].as_str().unwrap())
+            .collect();
         assert_eq!(ids, vec!["ecdsa_break_risk"]);
-        let mining = run(triage_prompt("Quantum speedup could threaten SHA-256 mining hash rate", &allowed));
+        let mining = run(triage_prompt(
+            "Quantum speedup could threaten SHA-256 mining hash rate",
+            &allowed,
+        ));
         assert_eq!(mining["seeds"][0]["node_id"], "sha256_mining_risk");
     }
 
     #[test]
     fn only_allowed_nodes_are_named() {
-        let r = run(triage_prompt("Missile strike escalates the war", &["policy_rate_tr"]));
+        let r = run(triage_prompt(
+            "Missile strike escalates the war",
+            &["policy_rate_tr"],
+        ));
         assert_eq!(r["relevant"], false);
         assert!(r["seeds"].as_array().unwrap().is_empty());
-        let r = run(triage_prompt("Missile strike escalates the war", &["geopolitical_conflict_risk"]));
+        let r = run(triage_prompt(
+            "Missile strike escalates the war",
+            &["geopolitical_conflict_risk"],
+        ));
         assert_eq!(r["catalyst"], "geopolitical");
     }
 
@@ -284,11 +557,17 @@ mod tests {
             schema: json!({}),
             max_tokens: 100,
         };
-        let s = RuleBasedLlm.complete_json(mk(prompts::SCHEMA_SPECIALIST)).await.unwrap();
+        let s = RuleBasedLlm
+            .complete_json(mk(prompts::SCHEMA_SPECIALIST))
+            .await
+            .unwrap();
         assert_eq!(s.model, "rule-based");
         assert_eq!(s.json["assessments"][0]["symbol"], "BTCTRY");
         assert_eq!(s.json["assessments"][0]["horizon"], "weeks");
-        let d = RuleBasedLlm.complete_json(mk(prompts::SCHEMA_DEVIL)).await.unwrap();
+        let d = RuleBasedLlm
+            .complete_json(mk(prompts::SCHEMA_DEVIL))
+            .await
+            .unwrap();
         assert_eq!(d.json["penalties"][0]["penalty"], 0.15);
         assert!(RuleBasedLlm.complete_json(mk("other")).await.is_err());
     }

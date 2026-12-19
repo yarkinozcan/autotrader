@@ -1436,3 +1436,66 @@ fn config_example_parses_and_matches_defaults_where_documented() {
     )
     .unwrap();
 }
+
+// ---- TEFAS has no limit; scheduled reductions use the wide gap band ------------------------
+
+#[test]
+fn tefas_intents_have_no_limit_and_explain_why() {
+    let h = default_harness();
+    let mut s = sig("FUND_LTB", Direction::Bearish, EventState::Confirmed, 1.0);
+    s.catalyst = CatalystType::MonetaryPolicy;
+    let d = h.engine.evaluate(&s, &pf());
+    assert_eq!(intent(&d, IntentKind::Reduce, "FUND_LTB").limit_price, None);
+    assert_eq!(intent(&d, IntentKind::Rotate, "FUND_MM").limit_price, None);
+    assert!(check(&d, "price_protection")
+        .detail
+        .contains("TEFAS executes at next NAV"));
+    // non-TEFAS intents keep their limit
+    let d = h.engine.evaluate(
+        &sig("THYAO", Direction::Bearish, EventState::Confirmed, 1.0),
+        &pf(),
+    );
+    assert!(intent(&d, IntentKind::Reduce, "THYAO")
+        .limit_price
+        .is_some());
+}
+
+#[test]
+fn scheduled_reduce_uses_wide_band_but_scheduled_rotate_keeps_tight_one() {
+    let h = default_harness();
+    h.cal.set_closed(Venue::Bist, true);
+    let d = h.engine.evaluate(
+        &sig("THYAO", Direction::Bearish, EventState::Developing, 1.0),
+        &pf(),
+    );
+    let r = intent(&d, IntentKind::Reduce, "THYAO");
+    assert!(r.not_before.is_some());
+    assert!((r.limit_price.unwrap() - 270.0).abs() < 1e-9); // -10%
+                                                            // rotate into a closed venue: risk-adding, normal band (+1%)
+    let h = default_harness();
+    h.cal.set_closed(Venue::GoldSpot, true);
+    let d = h.engine.evaluate(
+        &sig("THYAO", Direction::Bearish, EventState::Developing, 1.0),
+        &pf(),
+    );
+    let rot = intent(&d, IntentKind::Rotate, "XAUTRY_G");
+    assert!(rot.not_before.is_some());
+    assert!((rot.limit_price.unwrap() - 5555.0).abs() < 1e-9);
+    // immediate reduce keeps the tight band
+    assert!((intent(&d, IntentKind::Reduce, "THYAO").limit_price.unwrap() - 297.0).abs() < 1e-9);
+}
+
+#[test]
+fn scheduled_debunk_unwind_uses_wide_band() {
+    let h = default_harness();
+    h.cal.set_closed(Venue::Bist, true);
+    let ev = new_id();
+    let mut p = pf();
+    p.event_exposure = vec![EventExposure {
+        event_id: ev,
+        symbol: "THYAO".into(),
+        quantity: 100.0,
+    }];
+    let d = h.engine.on_event_update(&debunk(ev), &p).unwrap();
+    assert!((intent(&d, IntentKind::Unwind, "THYAO").limit_price.unwrap() - 270.0).abs() < 1e-9);
+}

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use at_core::Venue;
 use at_core::{
     new_id, Alert, AssetUniverse, Clock, EventState, EventUpdate, Id, IntentKind, MarketCalendar,
     MarketData, OrderIntent, PortfolioSnapshot, RiskDecision, RiskGate, Severity, Side, Signal,
@@ -137,7 +138,20 @@ impl RiskEngine {
         event_id: Option<Id>,
         now: Timestamp,
     ) -> OrderIntent {
-        let limit = protection_price(leg.priced.reference, leg.side, self.band(leg.urgency));
+        let nb = leg.not_before.map(|t| t.max(now));
+        // TEFAS fills at the next NAV, unknown when the order is placed: no band can be honoured.
+        let tefas = self
+            .universe
+            .get(&leg.symbol)
+            .is_some_and(|a| a.venue == Venue::Tefas);
+        // Scheduled reductions must survive an opening gap; risk-adding legs keep the tight bands.
+        let scheduled_reduce = leg.is_risk_reducing() && nb.is_some_and(|t| t > now);
+        let band = if scheduled_reduce {
+            self.cfg.band_scheduled_reduce
+        } else {
+            self.band(leg.urgency)
+        };
+        let limit = (!tefas).then(|| protection_price(leg.priced.reference, leg.side, band));
         OrderIntent {
             id: new_id(),
             decision_id,
@@ -150,9 +164,9 @@ impl RiskEngine {
             kind: leg.kind,
             urgency: leg.urgency,
             reference_price: leg.priced.reference,
-            limit_price: Some(limit),
-            not_before: leg.not_before.map(|t| t.max(now)),
-            expires_at: self.expiry(now, leg.urgency, leg.not_before.map(|t| t.max(now))),
+            limit_price: limit,
+            not_before: nb,
+            expires_at: self.expiry(now, leg.urgency, nb),
         }
     }
 
@@ -177,13 +191,16 @@ impl RiskEngine {
 
     fn intent_summary(i: &OrderIntent) -> String {
         format!(
-            "{:?} {:?} {} {} ref {:.6} limit {:.6} not_before {:?} expires {}",
+            "{:?} {:?} {} {} ref {:.6} limit {} not_before {:?} expires {}",
             i.kind,
             i.side,
             i.quantity,
             i.symbol,
             i.reference_price,
-            i.limit_price.unwrap_or(f64::NAN),
+            i.limit_price.map_or_else(
+                || "none (TEFAS executes at next NAV)".to_string(),
+                |l| format!("{l:.6}")
+            ),
             i.not_before,
             i.expires_at
         )
@@ -247,9 +264,10 @@ impl RiskGate for RiskEngine {
         tr.pass(
             "price_protection",
             format!(
-                "bands urgent {:.1}% / normal {:.1}%; {}",
+                "bands urgent {:.1}% / normal {:.1}% / scheduled reduce {:.1}% (TEFAS: no limit, fills at next NAV); {}",
                 self.cfg.band_urgent * 100.0,
                 self.cfg.band_normal * 100.0,
+                self.cfg.band_scheduled_reduce * 100.0,
                 intents
                     .iter()
                     .map(Self::intent_summary)

@@ -36,7 +36,7 @@ Every rule appends a `CheckResult` (name, passed, detail with the numbers used).
 | 8 | `cooldown` | opposite trade on the symbol within `cooldown_hours` rejects unless the event is Confirmed. |
 | 9 | `rotation`, `rotation.<SYM>` | Developing+ bearish reductions rotate `fraction` of proceeds per catalyst; each buy obeys all limits and is scheduled `rotation_delay_secs` after the sale. |
 | 10 | `calendar`, `hedge` | Closed venue or TEFAS after cut-off: `not_before = next_open`. With `allow_short_hedges`, Developing+, a proxy on an open venue: Hedge (sell proxy now) plus an Unwind (buy back at the reduction's `not_before`). |
-| 11 | `price_protection` | limit = ref * (1 -/+ band) (urgent 3 %, normal 1 %); expiry now + 30 min / 24 h, scheduled: `not_before + 24 h`. Quantities lot-rounded, zero dropped. |
+| 11 | `price_protection` | limit = ref * (1 -/+ band) (urgent 3 %, normal 1 %; **Reduce/Unwind scheduled for a later open use `band_scheduled_reduce`, 10 %**; **TEFAS intents carry no limit**); expiry now + 30 min / 24 h, scheduled: `not_before + 24 h`. Quantities lot-rounded, zero dropped. |
 
 Verdict: `Rejected` when no intent survives (reasons explain why), `Modified` when a quantity was
 clipped or a secondary leg (rotation/hedge) was dropped, else `Approved`. A final mode filter re-checks
@@ -52,6 +52,16 @@ strictly above `max_daily_drawdown` / `max_weekly_drawdown` switches to `breaker
 Critical alert (once per period; the breaker latches). Invalid equity also fails closed.
 
 ## Design decisions
+
+- **Price-band asymmetry.** A reduction scheduled for a closed venue's next open must survive an opening
+  gap, so it gets the wide `band_scheduled_reduce` (default 0.10) instead of the 1 % normal band; a tight
+  band would leave the position on through the very crash it meant to cut. Risk-adding legs (Increase,
+  Rotate, Hedge), even when scheduled, keep the tight `band_urgent` / `band_normal`.
+- **TEFAS has no limit price** (`limit_price = None`): fund orders execute at the next NAV, unknown when
+  placed, so a band cannot be honoured (a banded fund reduce expired unfilled after a NAV drop). The
+  `price_protection` check says so. Buy sizing still adds the band as a cash cushion.
+- **`rotation_delay_secs` is a minimum delay only.** at-exec holds Rotate legs until their decision's
+  Reduce legs resolve and scales them by the filled fraction; that, not the delay, guarantees proceeds.
 
 - **Risk-reducing legs are never throttled.** Reduce and Unwind skip the position/group/event/turnover/
   order-rate limits (they still count toward turnover and the order counter). A cap that blocks a sale is

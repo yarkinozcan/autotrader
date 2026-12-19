@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 /// Histogram upper bounds in seconds (a `+Inf` bucket is implied).
-pub const LATENCY_BUCKETS: [f64; 12] = [0.001, 0.01, 0.05, 0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 300.0];
+pub const LATENCY_BUCKETS: [f64; 12] = [
+    0.001, 0.01, 0.05, 0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 300.0,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -42,7 +44,9 @@ struct Cell {
 impl Cell {
     fn histogram() -> Self {
         Cell {
-            buckets: (0..=LATENCY_BUCKETS.len()).map(|_| AtomicU64::new(0)).collect(),
+            buckets: (0..=LATENCY_BUCKETS.len())
+                .map(|_| AtomicU64::new(0))
+                .collect(),
             ..Cell::default()
         }
     }
@@ -51,7 +55,10 @@ impl Cell {
         let mut cur = self.bits.load(Ordering::Relaxed);
         loop {
             let next = (f64::from_bits(cur) + v).to_bits();
-            match self.bits.compare_exchange_weak(cur, next, Ordering::Relaxed, Ordering::Relaxed) {
+            match self
+                .bits
+                .compare_exchange_weak(cur, next, Ordering::Relaxed, Ordering::Relaxed)
+            {
                 Ok(_) => break,
                 Err(actual) => cur = actual,
             }
@@ -78,20 +85,30 @@ impl std::fmt::Debug for Metrics {
 }
 
 fn escape(v: &str) -> String {
-    v.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+    v.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
 }
 
 fn label_key(labels: &[(&str, &str)]) -> String {
     let mut sorted: Vec<&(&str, &str)> = labels.iter().collect();
     sorted.sort();
-    sorted.iter().map(|(k, v)| format!("{k}=\"{}\"", escape(v))).collect::<Vec<_>>().join(",")
+    sorted
+        .iter()
+        .map(|(k, v)| format!("{k}=\"{}\"", escape(v)))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn fmt_f64(v: f64) -> String {
     if v.is_nan() {
         "NaN".into()
     } else if v.is_infinite() {
-        if v > 0.0 { "+Inf".into() } else { "-Inf".into() }
+        if v > 0.0 {
+            "+Inf".into()
+        } else {
+            "-Inf".into()
+        }
     } else {
         format!("{v}")
     }
@@ -110,7 +127,14 @@ impl Metrics {
             if let Some(f) = g.get_mut(name) {
                 f.help = help.to_string();
             } else {
-                g.insert(name.to_string(), Family { kind: Kind::Counter, help: help.to_string(), series: BTreeMap::new() });
+                g.insert(
+                    name.to_string(),
+                    Family {
+                        kind: Kind::Counter,
+                        help: help.to_string(),
+                        series: BTreeMap::new(),
+                    },
+                );
             }
         }
     }
@@ -134,13 +158,19 @@ impl Metrics {
             fam.kind = kind; // a described-but-unused family adopts the kind of its first use
         }
         if fam.kind != kind {
-            tracing::warn!(metric = name, "metric used with conflicting kinds; ignoring");
+            tracing::warn!(
+                metric = name,
+                "metric used with conflicting kinds; ignoring"
+            );
             return None;
         }
-        let cell = fam
-            .series
-            .entry(key)
-            .or_insert_with(|| Arc::new(if kind == Kind::Histogram { Cell::histogram() } else { Cell::default() }));
+        let cell = fam.series.entry(key).or_insert_with(|| {
+            Arc::new(if kind == Kind::Histogram {
+                Cell::histogram()
+            } else {
+                Cell::default()
+            })
+        });
         Some(cell.clone())
     }
 
@@ -166,7 +196,10 @@ impl Metrics {
     /// Record a histogram observation (seconds).
     pub fn observe(&self, name: &str, labels: &[(&str, &str)], v: f64) {
         if let Some(c) = self.cell(name, Kind::Histogram, labels) {
-            let idx = LATENCY_BUCKETS.iter().position(|b| v <= *b).unwrap_or(LATENCY_BUCKETS.len());
+            let idx = LATENCY_BUCKETS
+                .iter()
+                .position(|b| v <= *b)
+                .unwrap_or(LATENCY_BUCKETS.len());
             if let Some(b) = c.buckets.get(idx) {
                 b.fetch_add(1, Ordering::Relaxed);
             }
@@ -192,14 +225,13 @@ impl Metrics {
     /// Current gauge value, if set.
     pub fn gauge_value(&self, name: &str, labels: &[(&str, &str)]) -> Option<f64> {
         let key = label_key(labels);
-        self.families
-            .read()
-            .ok()
-            .and_then(|g| {
-                g.get(name)
-                    .filter(|f| f.kind == Kind::Gauge)
-                    .and_then(|f| f.series.get(&key).map(|c| f64::from_bits(c.bits.load(Ordering::Relaxed))))
+        self.families.read().ok().and_then(|g| {
+            g.get(name).filter(|f| f.kind == Kind::Gauge).and_then(|f| {
+                f.series
+                    .get(&key)
+                    .map(|c| f64::from_bits(c.bits.load(Ordering::Relaxed)))
             })
+        })
     }
 
     /// Prometheus text exposition (version 0.0.4). Families without samples are omitted.
@@ -209,7 +241,11 @@ impl Metrics {
             return out;
         };
         for (name, fam) in g.iter().filter(|(_, f)| !f.series.is_empty()) {
-            let _ = writeln!(out, "# HELP {name} {}", fam.help.replace('\\', "\\\\").replace('\n', "\\n"));
+            let _ = writeln!(
+                out,
+                "# HELP {name} {}",
+                fam.help.replace('\\', "\\\\").replace('\n', "\\n")
+            );
             let _ = writeln!(out, "# TYPE {name} {}", fam.kind.as_str());
             for (labels, cell) in &fam.series {
                 let braces = |extra: &str| match (labels.is_empty(), extra.is_empty()) {
@@ -220,20 +256,47 @@ impl Metrics {
                 };
                 match fam.kind {
                     Kind::Counter => {
-                        let _ = writeln!(out, "{name}{} {}", braces(""), cell.count.load(Ordering::Relaxed));
+                        let _ = writeln!(
+                            out,
+                            "{name}{} {}",
+                            braces(""),
+                            cell.count.load(Ordering::Relaxed)
+                        );
                     }
                     Kind::Gauge => {
-                        let _ = writeln!(out, "{name}{} {}", braces(""), fmt_f64(f64::from_bits(cell.bits.load(Ordering::Relaxed))));
+                        let _ = writeln!(
+                            out,
+                            "{name}{} {}",
+                            braces(""),
+                            fmt_f64(f64::from_bits(cell.bits.load(Ordering::Relaxed)))
+                        );
                     }
                     Kind::Histogram => {
                         let mut cumulative = 0u64;
                         for (i, b) in cell.buckets.iter().enumerate() {
                             cumulative += b.load(Ordering::Relaxed);
-                            let le = LATENCY_BUCKETS.get(i).map(|v| fmt_f64(*v)).unwrap_or_else(|| "+Inf".into());
-                            let _ = writeln!(out, "{name}_bucket{} {cumulative}", braces(&format!("le=\"{le}\"")));
+                            let le = LATENCY_BUCKETS
+                                .get(i)
+                                .map(|v| fmt_f64(*v))
+                                .unwrap_or_else(|| "+Inf".into());
+                            let _ = writeln!(
+                                out,
+                                "{name}_bucket{} {cumulative}",
+                                braces(&format!("le=\"{le}\""))
+                            );
                         }
-                        let _ = writeln!(out, "{name}_sum{} {}", braces(""), fmt_f64(f64::from_bits(cell.bits.load(Ordering::Relaxed))));
-                        let _ = writeln!(out, "{name}_count{} {}", braces(""), cell.count.load(Ordering::Relaxed));
+                        let _ = writeln!(
+                            out,
+                            "{name}_sum{} {}",
+                            braces(""),
+                            fmt_f64(f64::from_bits(cell.bits.load(Ordering::Relaxed)))
+                        );
+                        let _ = writeln!(
+                            out,
+                            "{name}_count{} {}",
+                            braces(""),
+                            cell.count.load(Ordering::Relaxed)
+                        );
                     }
                 }
             }
@@ -259,7 +322,10 @@ mod tests {
         assert!(text.contains("at_decisions_total{verdict=\"approved\"} 2\n"));
         assert!(text.contains("at_decisions_total{verdict=\"rejected\"} 1\n"));
         assert!(text.contains("# TYPE at_equity gauge\nat_equity 1550000.5\n"));
-        assert_eq!(m.counter_value("at_decisions_total", &[("verdict", "approved")]), 2);
+        assert_eq!(
+            m.counter_value("at_decisions_total", &[("verdict", "approved")]),
+            2
+        );
         assert_eq!(m.gauge_value("at_equity", &[]), Some(1_550_000.5));
     }
 
@@ -282,7 +348,9 @@ mod tests {
     fn labels_are_escaped_and_sorted() {
         let m = Metrics::new();
         m.inc("x_total", &[("b", "q\"uote"), ("a", "line\nbreak")]);
-        assert!(m.render().contains("x_total{a=\"line\\nbreak\",b=\"q\\\"uote\"} 1\n"));
+        assert!(m
+            .render()
+            .contains("x_total{a=\"line\\nbreak\",b=\"q\\\"uote\"} 1\n"));
     }
 
     #[test]

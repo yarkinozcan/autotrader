@@ -180,11 +180,11 @@ fn measure_and_separate() {
     println!("threshold {thr}");
     let _ = (c_min, f_max);
     assert!(
-        p_min >= thr + 0.03,
+        p_min >= thr + 0.25,
         "paraphrase min {p_min} too close to threshold {thr}"
     );
     assert!(
-        u_max <= thr - 0.15,
+        u_max <= thr - 0.2,
         "unrelated max {u_max} too close to threshold {thr}"
     );
 }

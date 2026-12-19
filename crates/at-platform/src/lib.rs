@@ -17,7 +17,9 @@ pub mod replay;
 pub mod supervisor;
 pub mod trace;
 
-pub use config::{LogNotifierConfig, NotifierConfig, PlatformConfig, TelegramConfig, WebhookConfig};
+pub use config::{
+    LogNotifierConfig, NotifierConfig, PlatformConfig, TelegramConfig, WebhookConfig,
+};
 pub use journal::{ChainError, Journal, JournalEntry, Trace};
 pub use killswitch::KillSwitch;
 pub use metrics::Metrics;

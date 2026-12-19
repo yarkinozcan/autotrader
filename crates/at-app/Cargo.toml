@@ -25,3 +25,10 @@ tokio = { version = "1.54.2", features = ["full"] }
 toml = "1.2.3"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[lib]
+path = "src/lib.rs"
+
+[dev-dependencies]
+tempfile = "3"

@@ -31,7 +31,16 @@ use at_core::Id;
 use crate::pipeline::Pipeline;
 use crate::supervisor::wait_shutdown;
 
-const KNOWN_KINDS: [&str; 8] = ["raw_item", "event_update", "signal", "risk_decision", "order", "fill", "alert", "snapshot"];
+const KNOWN_KINDS: [&str; 8] = [
+    "raw_item",
+    "event_update",
+    "signal",
+    "risk_decision",
+    "order",
+    "fill",
+    "alert",
+    "snapshot",
+];
 const DEFAULT_JOURNAL_LIMIT: usize = 100;
 const MAX_JOURNAL_LIMIT: usize = 1_000;
 const MAX_REASON_CHARS: usize = 200;
@@ -53,7 +62,9 @@ pub fn router(pipeline: Arc<Pipeline>) -> anyhow::Result<Router> {
             std::env::var(name)
                 .ok()
                 .filter(|v| !v.is_empty())
-                .ok_or_else(|| anyhow::anyhow!("environment variable {name} (ops_token_env) is not set"))?,
+                .ok_or_else(|| {
+                    anyhow::anyhow!("environment variable {name} (ops_token_env) is not set")
+                })?,
         ),
         None => None,
     };
@@ -62,33 +73,46 @@ pub fn router(pipeline: Arc<Pipeline>) -> anyhow::Result<Router> {
 
 /// Build the router with an explicit bearer token (`None` = unauthenticated, loopback use only).
 pub fn router_with_token(pipeline: Arc<Pipeline>, token: Option<String>) -> Router {
-    let state = AppState { pipeline, token: token.map(Into::into) };
+    let state = AppState {
+        pipeline,
+        token: token.map(Into::into),
+    };
     let protected = Router::new()
         .route("/metrics", get(metrics))
         .route("/trace/{id}", get(trace))
         .route("/journal", get(journal))
         .route("/halt", post(halt))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
-    Router::new().route("/health", get(health)).merge(protected).with_state(state)
+    Router::new()
+        .route("/health", get(health))
+        .merge(protected)
+        .with_state(state)
 }
 
 /// Serve the ops API on `pipeline.config().ops_bind` until `shutdown` becomes true.
 pub async fn serve(pipeline: Arc<Pipeline>, shutdown: watch::Receiver<bool>) -> anyhow::Result<()> {
-    let addr: SocketAddr = pipeline
-        .config()
-        .ops_bind
-        .parse()
-        .map_err(|e| anyhow::anyhow!("platform.ops_bind {:?} is not a socket address: {e}", pipeline.config().ops_bind))?;
+    let addr: SocketAddr = pipeline.config().ops_bind.parse().map_err(|e| {
+        anyhow::anyhow!(
+            "platform.ops_bind {:?} is not a socket address: {e}",
+            pipeline.config().ops_bind
+        )
+    })?;
     let app = router(pipeline.clone())?;
     if !addr.ip().is_loopback() && pipeline.config().ops_token_env.is_none() {
-        anyhow::bail!("refusing to bind the ops API to non-loopback {addr} without platform.ops_token_env");
+        anyhow::bail!(
+            "refusing to bind the ops API to non-loopback {addr} without platform.ops_token_env"
+        );
     }
     let listener = tokio::net::TcpListener::bind(addr).await?;
     serve_listener(listener, app, shutdown).await
 }
 
 /// Serve `app` on an already-bound listener (tests bind port 0).
-pub async fn serve_listener(listener: tokio::net::TcpListener, app: Router, mut shutdown: watch::Receiver<bool>) -> anyhow::Result<()> {
+pub async fn serve_listener(
+    listener: tokio::net::TcpListener,
+    app: Router,
+    mut shutdown: watch::Receiver<bool>,
+) -> anyhow::Result<()> {
     tracing::info!(addr = ?listener.local_addr().ok(), "ops API listening");
     axum::serve(listener, app)
         .with_graceful_shutdown(async move { wait_shutdown(&mut shutdown).await })
@@ -110,7 +134,8 @@ async fn require_token(State(st): State<AppState>, req: Request, next: Next) -> 
             .is_some_and(|got| constant_time_eq(got.as_bytes(), expected.as_bytes()));
         if !ok {
             let mut r = err(StatusCode::UNAUTHORIZED, "missing or invalid bearer token");
-            r.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+            r.headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
             return r;
         }
     }
@@ -119,12 +144,23 @@ async fn require_token(State(st): State<AppState>, req: Request, next: Next) -> 
 
 async fn health(State(st): State<AppState>) -> Response {
     let h = st.pipeline.health();
-    let code = if h.ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    let code = if h.ok {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
     (code, Json(h)).into_response()
 }
 
 async fn metrics(State(st): State<AppState>) -> Response {
-    ([(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], st.pipeline.metrics().render()).into_response()
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        st.pipeline.metrics().render(),
+    )
+        .into_response()
 }
 
 async fn trace(State(st): State<AppState>, Path(raw): Path<String>) -> Response {
@@ -133,7 +169,9 @@ async fn trace(State(st): State<AppState>, Path(raw): Path<String>) -> Response 
     };
     let journal = st.pipeline.journal().clone();
     match tokio::task::spawn_blocking(move || journal.trace(id)).await {
-        Ok(Ok(t)) if t.is_empty() => err(StatusCode::NOT_FOUND, "no journal entry answers to this id"),
+        Ok(Ok(t)) if t.is_empty() => {
+            err(StatusCode::NOT_FOUND, "no journal entry answers to this id")
+        }
         Ok(Ok(t)) => {
             let summary = t.summary();
             Json(json!({
@@ -146,8 +184,14 @@ async fn trace(State(st): State<AppState>, Path(raw): Path<String>) -> Response 
             }))
             .into_response()
         }
-        Ok(Err(e)) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("journal error: {e:#}")),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("journal task failed: {e}")),
+        Ok(Err(e)) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("journal error: {e:#}"),
+        ),
+        Err(e) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("journal task failed: {e}"),
+        ),
     }
 }
 
@@ -160,15 +204,29 @@ struct JournalQuery {
 async fn journal(State(st): State<AppState>, Query(q): Query<JournalQuery>) -> Response {
     if let Some(k) = &q.kind {
         if !KNOWN_KINDS.contains(&k.as_str()) {
-            return err(StatusCode::BAD_REQUEST, format!("unknown kind {k:?}; expected one of {KNOWN_KINDS:?}"));
+            return err(
+                StatusCode::BAD_REQUEST,
+                format!("unknown kind {k:?}; expected one of {KNOWN_KINDS:?}"),
+            );
         }
     }
-    let limit = q.limit.unwrap_or(DEFAULT_JOURNAL_LIMIT).clamp(1, MAX_JOURNAL_LIMIT);
+    let limit = q
+        .limit
+        .unwrap_or(DEFAULT_JOURNAL_LIMIT)
+        .clamp(1, MAX_JOURNAL_LIMIT);
     let journal = st.pipeline.journal().clone();
     match tokio::task::spawn_blocking(move || journal.tail(q.kind.as_deref(), limit)).await {
-        Ok(Ok(entries)) => Json(json!({ "count": entries.len(), "entries": entries })).into_response(),
-        Ok(Err(e)) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("journal error: {e:#}")),
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("journal task failed: {e}")),
+        Ok(Ok(entries)) => {
+            Json(json!({ "count": entries.len(), "entries": entries })).into_response()
+        }
+        Ok(Err(e)) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("journal error: {e:#}"),
+        ),
+        Err(e) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("journal task failed: {e}"),
+        ),
     }
 }
 
@@ -179,7 +237,11 @@ struct HaltRequest {
 
 async fn halt(State(st): State<AppState>, body: Option<Json<HaltRequest>>) -> Response {
     let requested = body.and_then(|Json(b)| b.reason).unwrap_or_default();
-    let cleaned: String = requested.chars().filter(|c| !c.is_control()).take(MAX_REASON_CHARS).collect();
+    let cleaned: String = requested
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_REASON_CHARS)
+        .collect();
     let reason = if cleaned.trim().is_empty() {
         "halt requested via ops API".to_string()
     } else {

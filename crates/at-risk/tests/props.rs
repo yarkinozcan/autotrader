@@ -420,11 +420,15 @@ fn check_decision(
             a.lot_size
         );
         prop_assert!(i.reference_price.is_finite() && i.reference_price > 0.0);
-        let lim = i.limit_price.expect("limit price always set");
-        prop_assert!(lim.is_finite() && lim > 0.0);
-        match i.side {
-            Side::Buy => prop_assert!(lim > i.reference_price),
-            Side::Sell => prop_assert!(lim < i.reference_price),
+        if a.venue == Venue::Tefas {
+            prop_assert!(i.limit_price.is_none(), "TEFAS intents carry no limit");
+        } else {
+            let lim = i.limit_price.expect("limit price set off TEFAS");
+            prop_assert!(lim.is_finite() && lim > 0.0);
+            match i.side {
+                Side::Buy => prop_assert!(lim > i.reference_price),
+                Side::Sell => prop_assert!(lim < i.reference_price),
+            }
         }
         prop_assert_eq!(i.decision_id, d.id);
         prop_assert_eq!(i.created_at, now);
@@ -655,13 +659,19 @@ proptest! {
 /// Guard against vacuous properties: the generator must actually reach every kind of intent.
 #[test]
 fn generator_reaches_every_intent_kind_and_every_verdict() {
-    use proptest::test_runner::{Config, TestRunner};
+    use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
     let kinds = std::cell::RefCell::new(BTreeMap::<String, usize>::new());
     let verdicts = std::cell::RefCell::new(BTreeMap::<String, usize>::new());
-    let mut runner = TestRunner::new(Config {
-        cases: 600,
-        ..Config::default()
-    });
+    // Fixed seed: this guard measures generator coverage, so it must not depend on luck.
+    // Hedges are rare (they need a closed venue, an open proxy and enough size to round to a
+    // lot), so a random seed with a few hundred cases misses them about one run in five.
+    let mut runner = TestRunner::new_with_rng(
+        Config {
+            cases: 2_000,
+            ..Config::default()
+        },
+        TestRng::deterministic_rng(RngAlgorithm::ChaCha),
+    );
     runner
         .run(&scenario(), |s| {
             let (h, _) = build_engine(&s);

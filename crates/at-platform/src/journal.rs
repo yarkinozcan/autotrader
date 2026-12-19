@@ -194,7 +194,10 @@ impl RawRow {
                 .with_context(|| format!("seq {}: bad timestamp", self.seq))?
                 .with_timezone(&Utc),
             kind: self.kind,
-            id: self.id.parse().with_context(|| format!("seq {}: bad id", self.seq))?,
+            id: self
+                .id
+                .parse()
+                .with_context(|| format!("seq {}: bad id", self.seq))?,
             payload: serde_json::from_str(&self.payload)
                 .with_context(|| format!("seq {}: bad payload", self.seq))?,
             prev_hash: self.prev_hash,
@@ -227,7 +230,8 @@ impl Journal {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
-        let conn = Connection::open(path).with_context(|| format!("opening journal {}", path.display()))?;
+        let conn = Connection::open(path)
+            .with_context(|| format!("opening journal {}", path.display()))?;
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))?;
         conn.pragma_update(None, "synchronous", "FULL")?;
         Self::init(conn)
@@ -240,12 +244,17 @@ impl Journal {
 
     fn init(conn: Connection) -> anyhow::Result<Self> {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.execute_batch(SCHEMA).context("initialising journal schema")?;
-        Ok(Journal { conn: Arc::new(Mutex::new(conn)) })
+        conn.execute_batch(SCHEMA)
+            .context("initialising journal schema")?;
+        Ok(Journal {
+            conn: Arc::new(Mutex::new(conn)),
+        })
     }
 
     fn lock(&self) -> anyhow::Result<MutexGuard<'_, Connection>> {
-        self.conn.lock().map_err(|_| anyhow::anyhow!("journal connection mutex poisoned"))
+        self.conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("journal connection mutex poisoned"))
     }
 
     /// Append one message and return its sequence number. Atomic: row and key index commit together.
@@ -259,7 +268,11 @@ impl Journal {
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let prev: String = tx
-            .query_row("SELECT hash FROM journal ORDER BY seq DESC LIMIT 1", [], |r| r.get(0))
+            .query_row(
+                "SELECT hash FROM journal ORDER BY seq DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
             .optional()?
             .unwrap_or_else(|| GENESIS_HASH.to_string());
         let hash = compute_hash(&prev, kind, &at, &id, &payload);
@@ -269,7 +282,10 @@ impl Journal {
         )?;
         let seq = tx.last_insert_rowid();
         for (role, key) in expected_keys(msg, keys.id) {
-            tx.execute("INSERT INTO journal_keys (key, seq, role) VALUES (?1, ?2, ?3)", params![key, seq, role])?;
+            tx.execute(
+                "INSERT INTO journal_keys (key, seq, role) VALUES (?1, ?2, ?3)",
+                params![key, seq, role],
+            )?;
         }
         tx.commit()?;
         Ok(seq)
@@ -291,14 +307,22 @@ impl Journal {
     /// Entry by sequence number.
     pub fn get_seq(&self, seq: i64) -> anyhow::Result<Option<JournalEntry>> {
         let conn = self.lock()?;
-        let row = conn.query_row(&format!("{SELECT_ENTRY} WHERE seq = ?1"), params![seq], raw_row).optional()?;
+        let row = conn
+            .query_row(
+                &format!("{SELECT_ENTRY} WHERE seq = ?1"),
+                params![seq],
+                raw_row,
+            )
+            .optional()?;
         row.map(RawRow::into_entry).transpose()
     }
 
     /// Number of entries.
     pub fn len(&self) -> anyhow::Result<u64> {
         let conn = self.lock()?;
-        Ok(conn.query_row("SELECT COUNT(*) FROM journal", [], |r| r.get::<_, i64>(0))?.max(0) as u64)
+        Ok(conn
+            .query_row("SELECT COUNT(*) FROM journal", [], |r| r.get::<_, i64>(0))?
+            .max(0) as u64)
     }
 
     /// True if nothing has been journaled yet.
@@ -310,7 +334,11 @@ impl Journal {
     pub fn head(&self) -> anyhow::Result<Option<(i64, String)>> {
         let conn = self.lock()?;
         Ok(conn
-            .query_row("SELECT seq, hash FROM journal ORDER BY seq DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT seq, hash FROM journal ORDER BY seq DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .optional()?)
     }
 
@@ -325,7 +353,11 @@ impl Journal {
         let min_start = start.iter().min().copied().unwrap_or(0);
         let mut seqs = BTreeSet::new();
         for k in &keys {
-            seqs.extend(seqs_for_key(&conn, k, &["parent"])?.into_iter().filter(|s| *s > min_start));
+            seqs.extend(
+                seqs_for_key(&conn, k, &["parent"])?
+                    .into_iter()
+                    .filter(|s| *s > min_start),
+            );
         }
         load_entries(&conn, seqs)
     }
@@ -339,7 +371,9 @@ impl Journal {
     /// every later signal for it.
     pub fn trace(&self, id: Id) -> anyhow::Result<Trace> {
         let conn = self.lock()?;
-        let matched: BTreeSet<i64> = seqs_for_key(&conn, &id.to_string(), &["id", "alias"])?.into_iter().collect();
+        let matched: BTreeSet<i64> = seqs_for_key(&conn, &id.to_string(), &["id", "alias"])?
+            .into_iter()
+            .collect();
         let mut all: BTreeSet<i64> = matched.clone();
         let mut truncated = false;
 
@@ -374,29 +408,43 @@ impl Journal {
             }
         }
         let entries = load_entries(&conn, all)?;
-        Ok(Trace { query: id, matched: matched.into_iter().collect(), entries, truncated })
+        Ok(Trace {
+            query: id,
+            matched: matched.into_iter().collect(),
+            entries,
+            truncated,
+        })
     }
 
     /// Entries with `from_seq <= seq <= to_seq`, optionally of one kind, ascending, at most `limit`.
-    pub fn range(&self, kind: Option<&str>, from_seq: i64, to_seq: i64, limit: usize) -> anyhow::Result<Vec<JournalEntry>> {
+    pub fn range(
+        &self,
+        kind: Option<&str>,
+        from_seq: i64,
+        to_seq: i64,
+        limit: usize,
+    ) -> anyhow::Result<Vec<JournalEntry>> {
         let conn = self.lock()?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut stmt = conn.prepare(&format!(
             "{SELECT_ENTRY} WHERE seq >= ?1 AND seq <= ?2 AND (?3 IS NULL OR kind = ?3) ORDER BY seq ASC LIMIT ?4"
         ))?;
         let rows = stmt.query_map(params![from_seq, to_seq, kind, limit], raw_row)?;
-        rows.map(|r| r.map_err(anyhow::Error::from).and_then(RawRow::into_entry)).collect()
+        rows.map(|r| r.map_err(anyhow::Error::from).and_then(RawRow::into_entry))
+            .collect()
     }
 
     /// The newest `limit` entries (optionally of one kind), returned ascending.
     pub fn tail(&self, kind: Option<&str>, limit: usize) -> anyhow::Result<Vec<JournalEntry>> {
         let conn = self.lock()?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut stmt = conn
-            .prepare(&format!("{SELECT_ENTRY} WHERE (?1 IS NULL OR kind = ?1) ORDER BY seq DESC LIMIT ?2"))?;
+        let mut stmt = conn.prepare(&format!(
+            "{SELECT_ENTRY} WHERE (?1 IS NULL OR kind = ?1) ORDER BY seq DESC LIMIT ?2"
+        ))?;
         let rows = stmt.query_map(params![kind, limit], raw_row)?;
-        let mut out: Vec<JournalEntry> =
-            rows.map(|r| r.map_err(anyhow::Error::from).and_then(RawRow::into_entry)).collect::<Result<_, _>>()?;
+        let mut out: Vec<JournalEntry> = rows
+            .map(|r| r.map_err(anyhow::Error::from).and_then(RawRow::into_entry))
+            .collect::<Result<_, _>>()?;
         out.reverse();
         Ok(out)
     }
@@ -405,7 +453,9 @@ impl Journal {
     /// Holds the connection for the duration, so run it off the hot path.
     pub fn verify_chain(&self) -> Result<u64, ChainError> {
         let conn = self.lock()?;
-        let mut stmt = conn.prepare(&format!("{SELECT_ENTRY} ORDER BY seq ASC")).map_err(anyhow::Error::from)?;
+        let mut stmt = conn
+            .prepare(&format!("{SELECT_ENTRY} ORDER BY seq ASC"))
+            .map_err(anyhow::Error::from)?;
         let mut key_stmt = conn
             .prepare("SELECT role, key FROM journal_keys WHERE seq = ?1 ORDER BY role, key")
             .map_err(anyhow::Error::from)?;
@@ -413,7 +463,10 @@ impl Journal {
         let mut prev = GENESIS_HASH.to_string();
         let mut prev_seq = 0i64;
         let mut count = 0u64;
-        let broken = |seq: i64, reason: &str| ChainError::Broken { seq, reason: reason.to_string() };
+        let broken = |seq: i64, reason: &str| ChainError::Broken {
+            seq,
+            reason: reason.to_string(),
+        };
 
         while let Some(row) = rows.next().map_err(anyhow::Error::from)? {
             let r = raw_row(row).map_err(anyhow::Error::from)?;
@@ -421,17 +474,22 @@ impl Journal {
                 return Err(broken(r.seq, "sequence not increasing"));
             }
             if r.prev_hash != prev {
-                return Err(broken(r.seq, "prev_hash does not match previous entry (row removed or edited)"));
+                return Err(broken(
+                    r.seq,
+                    "prev_hash does not match previous entry (row removed or edited)",
+                ));
             }
             if compute_hash(&r.prev_hash, &r.kind, &r.at, &r.id, &r.payload) != r.hash {
                 return Err(broken(r.seq, "hash mismatch (row edited)"));
             }
-            let msg: PipelineMessage =
-                serde_json::from_str(&r.payload).map_err(|_| broken(r.seq, "payload is not a pipeline message"))?;
+            let msg: PipelineMessage = serde_json::from_str(&r.payload)
+                .map_err(|_| broken(r.seq, "payload is not a pipeline message"))?;
             if msg.kind() != r.kind {
                 return Err(broken(r.seq, "kind does not match payload"));
             }
-            let id: Id = r.id.parse().map_err(|_| broken(r.seq, "id is not a uuid"))?;
+            let id: Id =
+                r.id.parse()
+                    .map_err(|_| broken(r.seq, "id is not a uuid"))?;
             let expected = expected_keys(&msg, id);
             if msg.kind() != "snapshot" && msg.trace_keys().id != id {
                 return Err(broken(r.seq, "id does not match payload"));
@@ -449,7 +507,11 @@ impl Journal {
             count += 1;
         }
         let orphan: Option<i64> = conn
-            .query_row("SELECT MIN(seq) FROM journal_keys WHERE seq NOT IN (SELECT seq FROM journal)", [], |r| r.get(0))
+            .query_row(
+                "SELECT MIN(seq) FROM journal_keys WHERE seq NOT IN (SELECT seq FROM journal)",
+                [],
+                |r| r.get(0),
+            )
             .map_err(anyhow::Error::from)?;
         if let Some(seq) = orphan {
             return Err(broken(seq, "key index entry without a journal row"));
@@ -466,7 +528,8 @@ impl Journal {
 }
 
 fn seqs_for_key(conn: &Connection, key: &str, roles: &[&str]) -> anyhow::Result<Vec<i64>> {
-    let mut stmt = conn.prepare_cached("SELECT DISTINCT seq FROM journal_keys WHERE key = ?1 AND role = ?2")?;
+    let mut stmt =
+        conn.prepare_cached("SELECT DISTINCT seq FROM journal_keys WHERE key = ?1 AND role = ?2")?;
     let mut out = Vec::new();
     for role in roles {
         let rows = stmt.query_map(params![key, role], |r| r.get::<_, i64>(0))?;
@@ -479,13 +542,16 @@ fn seqs_for_key(conn: &Connection, key: &str, roles: &[&str]) -> anyhow::Result<
 
 /// Primary id and aliases of an entry.
 fn own_keys(conn: &Connection, seq: i64) -> anyhow::Result<Vec<String>> {
-    let mut stmt = conn.prepare_cached("SELECT key FROM journal_keys WHERE seq = ?1 AND role IN ('id', 'alias')")?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT key FROM journal_keys WHERE seq = ?1 AND role IN ('id', 'alias')",
+    )?;
     let rows = stmt.query_map(params![seq], |r| r.get::<_, String>(0))?;
     rows.map(|r| r.map_err(anyhow::Error::from)).collect()
 }
 
 fn parent_keys(conn: &Connection, seq: i64) -> anyhow::Result<Vec<String>> {
-    let mut stmt = conn.prepare_cached("SELECT key FROM journal_keys WHERE seq = ?1 AND role = 'parent'")?;
+    let mut stmt =
+        conn.prepare_cached("SELECT key FROM journal_keys WHERE seq = ?1 AND role = 'parent'")?;
     let rows = stmt.query_map(params![seq], |r| r.get::<_, String>(0))?;
     rows.map(|r| r.map_err(anyhow::Error::from)).collect()
 }
@@ -529,7 +595,8 @@ mod tests {
             change: EventChange::New,
             trigger_item: item.clone(),
         };
-        let mut signal = sample_signal("BTCTRY", Direction::Bullish, EventState::Confirmed, 0.8, at);
+        let mut signal =
+            sample_signal("BTCTRY", Direction::Bullish, EventState::Confirmed, 0.8, at);
         signal.event_id = event.id;
         let intent = OrderIntent {
             id: new_id(),
@@ -589,14 +656,24 @@ mod tests {
             at,
             broker: "paper".into(),
         };
-        Chain { item, update, signal, decision, order, fill }
+        Chain {
+            item,
+            update,
+            signal,
+            decision,
+            order,
+            fill,
+        }
     }
 
     fn fill_journal(j: &Journal, c: &Chain) {
         j.append(&PipelineMessage::RawItem(c.item.clone())).unwrap();
-        j.append(&PipelineMessage::EventUpdate(c.update.clone())).unwrap();
-        j.append(&PipelineMessage::Signal(c.signal.clone())).unwrap();
-        j.append(&PipelineMessage::RiskDecision(c.decision.clone())).unwrap();
+        j.append(&PipelineMessage::EventUpdate(c.update.clone()))
+            .unwrap();
+        j.append(&PipelineMessage::Signal(c.signal.clone()))
+            .unwrap();
+        j.append(&PipelineMessage::RiskDecision(c.decision.clone()))
+            .unwrap();
         j.append(&PipelineMessage::Order(c.order.clone())).unwrap();
         j.append(&PipelineMessage::Fill(c.fill.clone())).unwrap();
     }
@@ -615,7 +692,10 @@ mod tests {
         assert_eq!(j.len().unwrap(), 6);
         let e = j.get(c.signal.id).unwrap().unwrap();
         assert_eq!(e.kind, "signal");
-        assert_eq!(e.message().unwrap(), PipelineMessage::Signal(c.signal.clone()));
+        assert_eq!(
+            e.message().unwrap(),
+            PipelineMessage::Signal(c.signal.clone())
+        );
         assert_eq!(e.at, t0());
         assert_eq!(j.verify_chain().unwrap(), 6);
         let (seq, hash) = j.head().unwrap().unwrap();
@@ -630,7 +710,17 @@ mod tests {
         let c = chain();
         fill_journal(&j, &c);
         let t = j.trace(c.fill.id).unwrap();
-        assert_eq!(kinds(&t), ["raw_item", "event_update", "signal", "risk_decision", "order", "fill"]);
+        assert_eq!(
+            kinds(&t),
+            [
+                "raw_item",
+                "event_update",
+                "signal",
+                "risk_decision",
+                "order",
+                "fill"
+            ]
+        );
         assert!(!t.truncated);
         assert_eq!(t.matched.len(), 1);
     }
@@ -641,11 +731,26 @@ mod tests {
         let c = chain();
         fill_journal(&j, &c);
         let intent_id = c.decision.intents[0].id;
-        for id in [c.item.id, c.update.id, c.update.event.id, c.signal.id, c.decision.id, intent_id, c.order.id] {
+        for id in [
+            c.item.id,
+            c.update.id,
+            c.update.event.id,
+            c.signal.id,
+            c.decision.id,
+            intent_id,
+            c.order.id,
+        ] {
             let t = j.trace(id).unwrap();
             assert_eq!(
                 kinds(&t),
-                ["raw_item", "event_update", "signal", "risk_decision", "order", "fill"],
+                [
+                    "raw_item",
+                    "event_update",
+                    "signal",
+                    "risk_decision",
+                    "order",
+                    "fill"
+                ],
                 "trace from {id}"
             );
         }
@@ -670,7 +775,8 @@ mod tests {
         let c = chain();
         let mut working = c.order.clone();
         working.status = OrderStatus::Submitted;
-        j.append(&PipelineMessage::RiskDecision(c.decision.clone())).unwrap();
+        j.append(&PipelineMessage::RiskDecision(c.decision.clone()))
+            .unwrap();
         j.append(&PipelineMessage::Order(working)).unwrap();
         j.append(&PipelineMessage::Order(c.order.clone())).unwrap();
         j.append(&PipelineMessage::Fill(c.fill.clone())).unwrap();
@@ -687,15 +793,30 @@ mod tests {
         fill_journal(&j, &c);
         // Orders hang off the intent alias, which belongs to the decision entry.
         let kids = j.children(c.decision.id).unwrap();
-        assert_eq!(kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["order"]);
+        assert_eq!(
+            kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+            ["order"]
+        );
         let kids = j.children(c.signal.id).unwrap();
-        assert_eq!(kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["risk_decision"]);
+        assert_eq!(
+            kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+            ["risk_decision"]
+        );
         let kids = j.children(c.decision.intents[0].id).unwrap();
-        assert_eq!(kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["order"]);
+        assert_eq!(
+            kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+            ["order"]
+        );
         let kids = j.children(c.update.event.id).unwrap();
-        assert_eq!(kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["signal"]);
+        assert_eq!(
+            kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+            ["signal"]
+        );
         let kids = j.children(c.item.id).unwrap();
-        assert_eq!(kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["event_update"]);
+        assert_eq!(
+            kids.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+            ["event_update"]
+        );
     }
 
     #[test]
@@ -716,7 +837,9 @@ mod tests {
         let j = Journal::open_in_memory().unwrap();
         fill_journal(&j, &chain());
         j.with_raw(|c| {
-            assert!(c.execute("UPDATE journal SET payload = '{}' WHERE seq = 1", []).is_err());
+            assert!(c
+                .execute("UPDATE journal SET payload = '{}' WHERE seq = 1", [])
+                .is_err());
             assert!(c.execute("DELETE FROM journal WHERE seq = 1", []).is_err());
             assert!(c.execute("UPDATE journal_keys SET key = 'x'", []).is_err());
             assert!(c.execute("DELETE FROM journal_keys", []).is_err());
@@ -746,7 +869,13 @@ mod tests {
         let j = Journal::open_in_memory().unwrap();
         fill_journal(&j, &chain());
         drop_triggers(&j);
-        j.with_raw(|c| c.execute("UPDATE journal SET payload = replace(payload, '0.8', '0.9') WHERE seq = 3", []).unwrap());
+        j.with_raw(|c| {
+            c.execute(
+                "UPDATE journal SET payload = replace(payload, '0.8', '0.9') WHERE seq = 3",
+                [],
+            )
+            .unwrap()
+        });
         expect_broken(&j, 3);
     }
 
@@ -757,15 +886,28 @@ mod tests {
         drop_triggers(&j);
         // Attacker rewrites payload and fixes that row's own hash; the next row's prev_hash exposes it.
         let (kind, at, id, prev): (String, String, String, String) = j.with_raw(|c| {
-            c.query_row("SELECT kind, at, id, prev_hash FROM journal WHERE seq = 2", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            c.query_row(
+                "SELECT kind, at, id, prev_hash FROM journal WHERE seq = 2",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+        });
+        let payload: String = j.with_raw(|c| {
+            c.query_row("SELECT payload FROM journal WHERE seq = 2", [], |r| {
+                r.get(0)
             })
             .unwrap()
         });
-        let payload: String = j.with_raw(|c| c.query_row("SELECT payload FROM journal WHERE seq = 2", [], |r| r.get(0)).unwrap());
         let forged = payload.replace("Sample event", "Forged event");
         let h = compute_hash(&prev, &kind, &at, &id, &forged);
-        j.with_raw(|c| c.execute("UPDATE journal SET payload = ?1, hash = ?2 WHERE seq = 2", params![forged, h]).unwrap());
+        j.with_raw(|c| {
+            c.execute(
+                "UPDATE journal SET payload = ?1, hash = ?2 WHERE seq = 2",
+                params![forged, h],
+            )
+            .unwrap()
+        });
         expect_broken(&j, 3);
     }
 
@@ -783,7 +925,13 @@ mod tests {
         let j = Journal::open_in_memory().unwrap();
         fill_journal(&j, &chain());
         drop_triggers(&j);
-        j.with_raw(|c| c.execute("DELETE FROM journal_keys WHERE seq = 6 AND role = 'parent'", []).unwrap());
+        j.with_raw(|c| {
+            c.execute(
+                "DELETE FROM journal_keys WHERE seq = 6 AND role = 'parent'",
+                [],
+            )
+            .unwrap()
+        });
         expect_broken(&j, 6);
     }
 
@@ -792,7 +940,13 @@ mod tests {
         let j = Journal::open_in_memory().unwrap();
         fill_journal(&j, &chain());
         drop_triggers(&j);
-        j.with_raw(|c| c.execute("INSERT INTO journal_keys (key, seq, role) VALUES ('x', 99, 'alias')", []).unwrap());
+        j.with_raw(|c| {
+            c.execute(
+                "INSERT INTO journal_keys (key, seq, role) VALUES ('x', 99, 'alias')",
+                [],
+            )
+            .unwrap()
+        });
         expect_broken(&j, 99);
     }
 
@@ -806,7 +960,8 @@ mod tests {
             j.append(&PipelineMessage::RawItem(c.item.clone())).unwrap();
         }
         let j = Journal::open(&path).unwrap();
-        j.append(&PipelineMessage::EventUpdate(c.update.clone())).unwrap();
+        j.append(&PipelineMessage::EventUpdate(c.update.clone()))
+            .unwrap();
         assert_eq!(j.verify_chain().unwrap(), 2);
         assert_eq!(j.trace(c.update.id).unwrap().entries.len(), 2);
     }

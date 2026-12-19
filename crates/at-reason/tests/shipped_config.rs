@@ -8,7 +8,9 @@ use at_reason::{ExposureGraph, Move, NodeKind, Propagation, ReasonConfig, Seed};
 use serde::Deserialize;
 
 fn config_path(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config").join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../config")
+        .join(rel)
 }
 
 fn graph() -> ExposureGraph {
@@ -17,8 +19,16 @@ fn graph() -> ExposureGraph {
 }
 
 fn run(g: &ExposureGraph, node: &str, d: Move, s: f64) -> BTreeMap<String, f64> {
-    let seeds = [Seed { node_id: node.into(), direction: d, strength: s }];
-    g.propagate(&seeds, 3, 0.6).into_iter().filter(|p| p.impact.abs() >= 0.15).map(|p: Propagation| (p.symbol, p.impact)).collect()
+    let seeds = [Seed {
+        node_id: node.into(),
+        direction: d,
+        strength: s,
+    }];
+    g.propagate(&seeds, 3, 0.6)
+        .into_iter()
+        .filter(|p| p.impact.abs() >= 0.15)
+        .map(|p: Propagation| (p.symbol, p.impact))
+        .collect()
 }
 
 #[test]
@@ -27,14 +37,30 @@ fn shipped_graph_loads_with_expected_size_and_every_asset_reachable() {
     assert!((40..=60).contains(&g.node_count()), "{}", g.node_count());
     assert!(g.edge_count() >= 80);
     let sample = sample_universe();
-    let covered: Vec<&str> = g.nodes().filter(|n| n.kind == NodeKind::Asset).filter_map(|n| n.symbol.as_deref()).collect();
+    let covered: Vec<&str> = g
+        .nodes()
+        .filter(|n| n.kind == NodeKind::Asset)
+        .filter_map(|n| n.symbol.as_deref())
+        .collect();
     for a in sample.iter() {
-        assert!(covered.contains(&a.symbol.as_str()), "{} missing from graph", a.symbol);
+        assert!(
+            covered.contains(&a.symbol.as_str()),
+            "{} missing from graph",
+            a.symbol
+        );
     }
     // every seed node reaches at least one asset (some scenarios are deliberately weak: see README)
     for n in g.seed_nodes() {
-        let seeds = [Seed { node_id: n.id.clone(), direction: Move::Up, strength: 1.0 }];
-        assert!(!g.propagate(&seeds, 3, 0.6).is_empty(), "seed node {} reaches no asset", n.id);
+        let seeds = [Seed {
+            node_id: n.id.clone(),
+            direction: Move::Up,
+            strength: 1.0,
+        }];
+        assert!(
+            !g.propagate(&seeds, 3, 0.6).is_empty(),
+            "seed node {} reaches no asset",
+            n.id
+        );
     }
 }
 
@@ -42,11 +68,17 @@ fn shipped_graph_loads_with_expected_size_and_every_asset_reachable() {
 fn quantum_ecdsa_threat_hits_crypto_far_more_than_mining_and_lifts_gold() {
     let g = graph();
     let ecdsa = run(&g, "ecdsa_break_risk", Move::Up, 0.8);
-    assert!(ecdsa["BTCTRY"] < -0.4 && ecdsa["ETHTRY"] < -0.4, "{ecdsa:?}");
+    assert!(
+        ecdsa["BTCTRY"] < -0.4 && ecdsa["ETHTRY"] < -0.4,
+        "{ecdsa:?}"
+    );
     assert!(ecdsa["XAUTRY_G"] > 0.15, "{ecdsa:?}");
     let sha = run(&g, "sha256_mining_risk", Move::Up, 0.8);
     assert!(sha["BTCTRY"] > -0.35, "{sha:?}");
-    assert!(!sha.contains_key("ETHTRY"), "PoS Ethereum must not be exposed to SHA-256 risk: {sha:?}");
+    assert!(
+        !sha.contains_key("ETHTRY"),
+        "PoS Ethereum must not be exposed to SHA-256 risk: {sha:?}"
+    );
     assert!(ecdsa["BTCTRY"].abs() > 2.0 * sha["BTCTRY"].abs());
     // generic quantum progress: ECDSA path dominates the mining path
     let q = run(&g, "quantum_computing_progress", Move::Up, 1.0);
@@ -59,7 +91,10 @@ fn tcmb_hike_hurts_long_bonds_helps_money_market() {
     let hike = run(&g, "policy_rate_tr", Move::Up, 0.9);
     assert!(hike["FUND_LTB"] < -0.5, "{hike:?}");
     assert!(hike["FUND_MM"] > 0.4, "{hike:?}");
-    assert!(hike["USDTRY"] < 0.0, "carry should support the lira: {hike:?}");
+    assert!(
+        hike["USDTRY"] < 0.0,
+        "carry should support the lira: {hike:?}"
+    );
     let cut = run(&g, "policy_rate_tr", Move::Down, 0.9);
     assert!(cut["FUND_LTB"] > 0.5 && cut["FUND_MM"] < -0.4, "{cut:?}");
 }
@@ -80,11 +115,21 @@ fn war_lifts_defense_and_gold_hurts_airlines_and_risk_on() {
 fn datacenter_and_chip_policy_flow_to_energy_and_tech() {
     let g = graph();
     let dc = run(&g, "datacenter_regulation", Move::Up, 1.0);
-    assert!(dc.is_empty() || dc.values().all(|v| *v < 0.0), "restriction must not be bullish: {dc:?}");
+    assert!(
+        dc.is_empty() || dc.values().all(|v| *v < 0.0),
+        "restriction must not be bullish: {dc:?}"
+    );
     let chips = run(&g, "ai_chip_export_controls", Move::Up, 1.0);
-    assert!(chips["US100"] < -0.1 || chips.is_empty() || chips.values().all(|v| *v < 0.0), "{chips:?}");
+    assert!(
+        chips["US100"] < -0.1 || chips.is_empty() || chips.values().all(|v| *v < 0.0),
+        "{chips:?}"
+    );
     let power = g.propagate(
-        &[Seed { node_id: "datacenter_power_demand".into(), direction: Move::Up, strength: 1.0 }],
+        &[Seed {
+            node_id: "datacenter_power_demand".into(),
+            direction: Move::Up,
+            strength: 1.0,
+        }],
         3,
         0.6,
     );
@@ -119,7 +164,13 @@ fn every_edge_has_a_note_and_moderate_weight() {
         assert!(!e.note.is_empty());
         assert!(e.weight <= 0.8, "weights stay moderate: {}", e.weight);
     }
-    assert!(g.edges.iter().filter(|e| e.note.contains("Uncertain")).count() >= 10);
+    assert!(
+        g.edges
+            .iter()
+            .filter(|e| e.note.contains("Uncertain"))
+            .count()
+            >= 10
+    );
 }
 
 #[test]
@@ -131,5 +182,9 @@ fn example_config_parses_and_validates() {
     let src = std::fs::read_to_string(config_path("examples/reasoning.toml")).unwrap();
     let w: Wrapper = toml::from_str(&src).unwrap();
     w.reasoning.validate().unwrap();
-    assert_eq!(w.reasoning, ReasonConfig::default(), "example documents the defaults");
+    assert_eq!(
+        w.reasoning,
+        ReasonConfig::default(),
+        "example documents the defaults"
+    );
 }

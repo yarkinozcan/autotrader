@@ -7,7 +7,9 @@ use crate::journal::{JournalEntry, Trace};
 /// One-line description of a message, for audit listings.
 pub fn describe(msg: &PipelineMessage) -> String {
     match msg {
-        PipelineMessage::RawItem(m) => format!("raw item from {}: {}", m.source_id, truncate(&m.title, 120)),
+        PipelineMessage::RawItem(m) => {
+            format!("raw item from {}: {}", m.source_id, truncate(&m.title, 120))
+        }
         PipelineMessage::EventUpdate(m) => format!(
             "event {} -> {:?} ({:?}, {} independent sources, credibility {:.2}): {}",
             m.event.id,
@@ -30,14 +32,34 @@ pub fn describe(msg: &PipelineMessage) -> String {
             "risk decision {:?}, {} intent(s){}",
             m.verdict,
             m.intents.len(),
-            if m.reasons.is_empty() { String::new() } else { format!(": {}", truncate(&m.reasons.join("; "), 160)) }
+            if m.reasons.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", truncate(&m.reasons.join("; "), 160))
+            }
         ),
         PipelineMessage::Order(m) => {
-            format!("order {:?} {:?} {} x{} -> {:?} (filled {})", m.side, m.order_type, m.symbol, m.quantity, m.status, m.filled_qty)
+            format!(
+                "order {:?} {:?} {} x{} -> {:?} (filled {})",
+                m.side, m.order_type, m.symbol, m.quantity, m.status, m.filled_qty
+            )
         }
-        PipelineMessage::Fill(m) => format!("fill {:?} {} x{} @ {} fee {}", m.side, m.symbol, m.quantity, m.price, m.fee),
-        PipelineMessage::Alert(m) => format!("alert [{:?}] {}: {}", m.severity, m.source, truncate(&m.message, 200)),
-        PipelineMessage::Snapshot(m) => format!("snapshot equity {:.2} cash {:.2}, {} position(s)", m.equity, m.cash, m.positions.len()),
+        PipelineMessage::Fill(m) => format!(
+            "fill {:?} {} x{} @ {} fee {}",
+            m.side, m.symbol, m.quantity, m.price, m.fee
+        ),
+        PipelineMessage::Alert(m) => format!(
+            "alert [{:?}] {}: {}",
+            m.severity,
+            m.source,
+            truncate(&m.message, 200)
+        ),
+        PipelineMessage::Snapshot(m) => format!(
+            "snapshot equity {:.2} cash {:.2}, {} position(s)",
+            m.equity,
+            m.cash,
+            m.positions.len()
+        ),
     }
 }
 
@@ -54,7 +76,10 @@ fn truncate(s: &str, max: usize) -> String {
 /// `"#<seq> <time> <kind>: <description>"` for one entry (falls back to the kind if the payload
 /// cannot be decoded, e.g. it was written by a newer version).
 pub fn describe_entry(e: &JournalEntry) -> String {
-    let text = e.message().map(|m| describe(&m)).unwrap_or_else(|_| "undecodable payload".into());
+    let text = e
+        .message()
+        .map(|m| describe(&m))
+        .unwrap_or_else(|_| "undecodable payload".into());
     format!("#{} {} {}: {}", e.seq, e.at.to_rfc3339(), e.kind, text)
 }
 

@@ -68,9 +68,9 @@ impl IngestConfig {
     pub fn from_toml_str(text: &str) -> anyhow::Result<Self> {
         let value: toml::Value = toml::from_str(text)?;
         let section = match value {
-            toml::Value::Table(mut t) if t.contains_key("ingest") => {
-                t.remove("ingest").unwrap_or(toml::Value::Table(Default::default()))
-            }
+            toml::Value::Table(mut t) if t.contains_key("ingest") => t
+                .remove("ingest")
+                .unwrap_or(toml::Value::Table(Default::default())),
             other => other,
         };
         let cfg: IngestConfig = section.try_into()?;
@@ -85,15 +85,35 @@ impl IngestConfig {
         let mut ids = std::collections::BTreeSet::new();
         for s in self.sources.iter().filter(|s| s.enabled()) {
             anyhow::ensure!(!s.id().trim().is_empty(), "a source has an empty id");
-            anyhow::ensure!(!s.id().contains(':'), "source id '{}' must not contain ':'", s.id());
-            anyhow::ensure!(s.poll_secs() > 0, "source '{}': poll_secs must be > 0", s.id());
-            anyhow::ensure!(ids.insert(s.id().to_string()), "duplicate enabled source id '{}'", s.id());
+            anyhow::ensure!(
+                !s.id().contains(':'),
+                "source id '{}' must not contain ':'",
+                s.id()
+            );
+            anyhow::ensure!(
+                s.poll_secs() > 0,
+                "source '{}': poll_secs must be > 0",
+                s.id()
+            );
+            anyhow::ensure!(
+                ids.insert(s.id().to_string()),
+                "duplicate enabled source id '{}'",
+                s.id()
+            );
         }
         let mut fids = std::collections::BTreeSet::new();
         for f in self.feeds.iter().filter(|f| f.enabled()) {
             anyhow::ensure!(!f.id().trim().is_empty(), "a feed has an empty id");
-            anyhow::ensure!(f.poll_secs() > 0, "feed '{}': poll_secs must be > 0", f.id());
-            anyhow::ensure!(fids.insert(f.id().to_string()), "duplicate enabled feed id '{}'", f.id());
+            anyhow::ensure!(
+                f.poll_secs() > 0,
+                "feed '{}': poll_secs must be > 0",
+                f.id()
+            );
+            anyhow::ensure!(
+                fids.insert(f.id().to_string()),
+                "duplicate enabled feed id '{}'",
+                f.id()
+            );
         }
         Ok(())
     }

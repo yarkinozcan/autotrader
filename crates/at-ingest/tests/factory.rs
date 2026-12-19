@@ -27,7 +27,12 @@ fn missing_env_is_an_error_for_enabled_sources_only() {
     // Disabled: ignored, even though its env var is missing and its file would not exist.
     let disabled = format!("{ENABLED_TG}enabled = false\n");
     assert!(w.sources(&disabled, &no_env).unwrap().is_empty());
-    assert!(w.sources(ENABLED_TG, &|n| (n == "TG_TOKEN").then(|| "t".to_string())).unwrap().len() == 1);
+    assert!(
+        w.sources(ENABLED_TG, &|n| (n == "TG_TOKEN").then(|| "t".to_string()))
+            .unwrap()
+            .len()
+            == 1
+    );
 }
 
 #[test]
@@ -35,7 +40,12 @@ fn optional_token_env_is_required_once_configured() {
     let w = World::new();
     let cfg = "[[ingest.sources]]\ntype = \"github_advisories\"\nid = \"g\"\ntoken_env = \"GH\"\n";
     assert!(w.sources(cfg, &no_env).is_err());
-    assert!(w.sources("[[ingest.sources]]\ntype = \"github_advisories\"\nid = \"g\"\n", &no_env).is_ok());
+    assert!(w
+        .sources(
+            "[[ingest.sources]]\ntype = \"github_advisories\"\nid = \"g\"\n",
+            &no_env
+        )
+        .is_ok());
 
     let feed = "[[ingest.feeds]]\ntype = \"json_ticker\"\nid = \"t\"\ntoken_env = \"K\"\nsymbols = [{symbol=\"A\", url=\"https://e.org\", price_pointer=\"/p\"}]\n";
     assert!(w.feeds(feed, &no_env).is_err());
@@ -48,16 +58,32 @@ fn duplicate_enabled_ids_are_rejected_but_disabled_duplicates_are_fine() {
     let one = "[[ingest.sources]]\ntype = \"rss\"\nid = \"a\"\nurl = \"https://e.org/1\"\n";
     let two = "[[ingest.sources]]\ntype = \"rss\"\nid = \"a\"\nurl = \"https://e.org/2\"\n";
     assert!(w.sources(&format!("{one}{two}"), &no_env).is_err());
-    assert_eq!(w.sources(&format!("{one}{two}enabled = false\n"), &no_env).unwrap().len(), 1);
-    assert!(IngestConfig::from_toml_str("[[ingest.sources]]\ntype = \"rss\"\nid = \"a:b\"\nurl = \"u\"\n").is_err());
-    assert!(IngestConfig::from_toml_str("[[ingest.sources]]\ntype = \"rss\"\nid = \"a\"\nurl = \"u\"\npoll_secs = 0\n").is_err());
+    assert_eq!(
+        w.sources(&format!("{one}{two}enabled = false\n"), &no_env)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(IngestConfig::from_toml_str(
+        "[[ingest.sources]]\ntype = \"rss\"\nid = \"a:b\"\nurl = \"u\"\n"
+    )
+    .is_err());
+    assert!(IngestConfig::from_toml_str(
+        "[[ingest.sources]]\ntype = \"rss\"\nid = \"a\"\nurl = \"u\"\npoll_secs = 0\n"
+    )
+    .is_err());
 }
 
 #[test]
 fn config_parsing_is_strict_and_accepts_bare_sections() {
     // Typos are caught rather than silently ignored.
-    assert!(IngestConfig::from_toml_str("[[ingest.sources]]\ntype = \"rss\"\nid = \"a\"\nurl = \"u\"\npol_secs = 5\n").is_err());
-    assert!(IngestConfig::from_toml_str("[[ingest.sources]]\ntype = \"nope\"\nid = \"a\"\n").is_err());
+    assert!(IngestConfig::from_toml_str(
+        "[[ingest.sources]]\ntype = \"rss\"\nid = \"a\"\nurl = \"u\"\npol_secs = 5\n"
+    )
+    .is_err());
+    assert!(
+        IngestConfig::from_toml_str("[[ingest.sources]]\ntype = \"nope\"\nid = \"a\"\n").is_err()
+    );
     assert!(IngestConfig::from_toml_str("[ingest]\nmax_bdy_chars = 5\n").is_err());
     // Bare document (no [ingest] table) works too, and defaults are safe.
     let cfg = IngestConfig::from_toml_str("max_body_chars = 100\n").unwrap();
@@ -76,7 +102,10 @@ fn example_config_parses_and_builds_with_defaults() {
     let clock = Arc::new(SimClock::new(at_core::testkit::t0()));
     let sources = build_sources_with_env(&cfg, http.clone(), clock.clone(), &no_env).unwrap();
     let feeds = build_feeds_with_env(&cfg, http, clock, &no_env).unwrap();
-    assert_eq!(sources.iter().map(|s| s.id()).collect::<Vec<_>>(), ["tcmb_press", "arxiv_crypto"]);
+    assert_eq!(
+        sources.iter().map(|s| s.id()).collect::<Vec<_>>(),
+        ["tcmb_press", "arxiv_crypto"]
+    );
     assert_eq!(feeds.iter().map(|f| f.id()).collect::<Vec<_>>(), ["sim"]);
 }
 
@@ -85,7 +114,8 @@ fn every_example_entry_builds_when_enabled() {
     let all_on = EXAMPLE.replace("enabled = false", "enabled = true");
     let mut cfg = IngestConfig::from_toml_str(&all_on).unwrap();
     // File-backed replays need data files that the example only names.
-    cfg.sources.retain(|s| !matches!(s, SourceConfig::ReplayJsonl(_)));
+    cfg.sources
+        .retain(|s| !matches!(s, SourceConfig::ReplayJsonl(_)));
     cfg.feeds.retain(|f| f.id() != "replay_bars");
     let http = Arc::new(CannedHttp::new());
     let clock = Arc::new(SimClock::new(at_core::testkit::t0()));

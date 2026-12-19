@@ -25,7 +25,10 @@ pub struct FixedCalendar {
 
 impl FixedCalendar {
     pub fn all_open() -> Self {
-        FixedCalendar { closed: Mutex::new(BTreeSet::new()), reopen_after: Duration::hours(12) }
+        FixedCalendar {
+            closed: Mutex::new(BTreeSet::new()),
+            reopen_after: Duration::hours(12),
+        }
     }
 
     pub fn with_closed(venues: &[Venue]) -> Self {
@@ -64,14 +67,23 @@ impl MarketCalendar for FixedCalendar {
         match venue {
             Venue::Tefas => {
                 let d = at.date_naive();
-                Some(Utc.from_utc_datetime(&d.and_time(NaiveTime::from_hms_opt(10, 30, 0).unwrap())))
+                Some(
+                    Utc.from_utc_datetime(&d.and_time(NaiveTime::from_hms_opt(10, 30, 0).unwrap())),
+                )
             }
             _ => None,
         }
     }
 }
 
-fn asset(symbol: &str, class: AssetClass, venue: Venue, ccy: &str, lot: f64, groups: &[&str]) -> Asset {
+fn asset(
+    symbol: &str,
+    class: AssetClass,
+    venue: Venue,
+    ccy: &str,
+    lot: f64,
+    groups: &[&str],
+) -> Asset {
     Asset {
         symbol: symbol.into(),
         name: symbol.into(),
@@ -89,26 +101,102 @@ fn asset(symbol: &str, class: AssetClass, venue: Venue, ccy: &str, lot: f64, gro
 
 /// Sample universe in TRY. Same symbols as config/universe.example.toml.
 pub fn sample_universe() -> AssetUniverse {
-    let mut gold = asset("XAUTRY_G", AssetClass::Gold, Venue::GoldSpot, "TRY", 0.01, &["gold"]);
+    let mut gold = asset(
+        "XAUTRY_G",
+        AssetClass::Gold,
+        Venue::GoldSpot,
+        "TRY",
+        0.01,
+        &["gold"],
+    );
     gold.safe_haven = true;
-    let mut mm = asset("FUND_MM", AssetClass::TefasFund, Venue::Tefas, "TRY", 1.0, &["tefas", "money_market"]);
+    let mut mm = asset(
+        "FUND_MM",
+        AssetClass::TefasFund,
+        Venue::Tefas,
+        "TRY",
+        1.0,
+        &["tefas", "money_market"],
+    );
     mm.safe_haven = true;
-    let mut thyao = asset("THYAO", AssetClass::BistEquity, Venue::Bist, "TRY", 1.0, &["bist", "airlines", "risk_on"]);
-    thyao.hedge_proxy = Some(HedgeProxy { symbol: "US100".into(), beta: 0.5 });
-    let mut akbnk = asset("AKBNK", AssetClass::BistEquity, Venue::Bist, "TRY", 1.0, &["bist", "banks", "rate_sensitive"]);
-    akbnk.hedge_proxy = Some(HedgeProxy { symbol: "US100".into(), beta: 0.4 });
+    let mut thyao = asset(
+        "THYAO",
+        AssetClass::BistEquity,
+        Venue::Bist,
+        "TRY",
+        1.0,
+        &["bist", "airlines", "risk_on"],
+    );
+    thyao.hedge_proxy = Some(HedgeProxy {
+        symbol: "US100".into(),
+        beta: 0.5,
+    });
+    let mut akbnk = asset(
+        "AKBNK",
+        AssetClass::BistEquity,
+        Venue::Bist,
+        "TRY",
+        1.0,
+        &["bist", "banks", "rate_sensitive"],
+    );
+    akbnk.hedge_proxy = Some(HedgeProxy {
+        symbol: "US100".into(),
+        beta: 0.4,
+    });
     let assets = vec![
-        asset("BTCTRY", AssetClass::Crypto, Venue::Crypto, "TRY", 0.0001, &["crypto"]),
-        asset("ETHTRY", AssetClass::Crypto, Venue::Crypto, "TRY", 0.001, &["crypto"]),
+        asset(
+            "BTCTRY",
+            AssetClass::Crypto,
+            Venue::Crypto,
+            "TRY",
+            0.0001,
+            &["crypto"],
+        ),
+        asset(
+            "ETHTRY",
+            AssetClass::Crypto,
+            Venue::Crypto,
+            "TRY",
+            0.001,
+            &["crypto"],
+        ),
         gold,
         thyao,
-        asset("ASELS", AssetClass::BistEquity, Venue::Bist, "TRY", 1.0, &["bist", "defense"]),
-        asset("TUPRS", AssetClass::BistEquity, Venue::Bist, "TRY", 1.0, &["bist", "energy"]),
+        asset(
+            "ASELS",
+            AssetClass::BistEquity,
+            Venue::Bist,
+            "TRY",
+            1.0,
+            &["bist", "defense"],
+        ),
+        asset(
+            "TUPRS",
+            AssetClass::BistEquity,
+            Venue::Bist,
+            "TRY",
+            1.0,
+            &["bist", "energy"],
+        ),
         akbnk,
         mm,
-        asset("FUND_LTB", AssetClass::TefasFund, Venue::Tefas, "TRY", 1.0, &["tefas", "bonds", "rate_sensitive"]),
+        asset(
+            "FUND_LTB",
+            AssetClass::TefasFund,
+            Venue::Tefas,
+            "TRY",
+            1.0,
+            &["tefas", "bonds", "rate_sensitive"],
+        ),
         asset("USDTRY", AssetClass::Fx, Venue::Fx, "TRY", 1.0, &["fx"]),
-        asset("US100", AssetClass::UsFuture, Venue::CmeGlobex, "USD", 0.1, &["us_futures"]),
+        asset(
+            "US100",
+            AssetClass::UsFuture,
+            Venue::CmeGlobex,
+            "USD",
+            0.1,
+            &["us_futures"],
+        ),
     ];
     AssetUniverse::new("TRY", assets).expect("valid sample universe")
 }
@@ -154,7 +242,12 @@ pub fn sample_market_data(at: Timestamp) -> InMemoryMarketData {
 /// Portfolio valued at sample prices: equity 1,550,000 TRY.
 pub fn sample_portfolio(at: Timestamp) -> PortfolioSnapshot {
     let px = sample_prices();
-    let holdings = [("BTCTRY", 0.05), ("XAUTRY_G", 20.0), ("THYAO", 500.0), ("FUND_LTB", 50_000.0)];
+    let holdings = [
+        ("BTCTRY", 0.05),
+        ("XAUTRY_G", 20.0),
+        ("THYAO", 500.0),
+        ("FUND_LTB", 50_000.0),
+    ];
     let positions: Vec<Position> = holdings
         .iter()
         .map(|(s, q)| Position {
@@ -178,7 +271,13 @@ pub fn sample_portfolio(at: Timestamp) -> PortfolioSnapshot {
     }
 }
 
-pub fn raw_item(source_id: &str, kind: SourceKind, title: &str, body: &str, at: Timestamp) -> RawItem {
+pub fn raw_item(
+    source_id: &str,
+    kind: SourceKind,
+    title: &str,
+    body: &str,
+    at: Timestamp,
+) -> RawItem {
     RawItem {
         id: new_id(),
         source_id: source_id.into(),
@@ -209,7 +308,13 @@ pub fn sample_event(state: EventState, at: Timestamp) -> Event {
     }
 }
 
-pub fn sample_signal(symbol: &str, direction: Direction, state: EventState, confidence: f64, at: Timestamp) -> Signal {
+pub fn sample_signal(
+    symbol: &str,
+    direction: Direction,
+    state: EventState,
+    confidence: f64,
+    at: Timestamp,
+) -> Signal {
     Signal {
         id: new_id(),
         event_id: new_id(),
@@ -222,6 +327,10 @@ pub fn sample_signal(symbol: &str, direction: Direction, state: EventState, conf
         catalyst: CatalystType::Geopolitical,
         horizon: TimeHorizon::Days,
         urgency: Urgency::Normal,
-        reasoning: ReasoningTrace { model: "test".into(), raw_confidence: confidence, ..Default::default() },
+        reasoning: ReasoningTrace {
+            model: "test".into(),
+            raw_confidence: confidence,
+            ..Default::default()
+        },
     }
 }

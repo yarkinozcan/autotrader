@@ -85,15 +85,28 @@ impl SimulatedFeed {
     /// Fails on an empty/duplicate symbol list, non-positive start price, negative or
     /// non-finite vol/drift, or zero bar length.
     pub fn new(cfg: &SimulatedConfig, rt: &IngestRuntime) -> anyhow::Result<Self> {
-        anyhow::ensure!(!cfg.symbols.is_empty(), "simulated feed '{}': no symbols", cfg.id);
+        anyhow::ensure!(
+            !cfg.symbols.is_empty(),
+            "simulated feed '{}': no symbols",
+            cfg.id
+        );
         check_spread(&cfg.id, cfg.half_spread_bps)?;
         let bar_secs = cfg.bar_secs.unwrap_or(cfg.poll_secs);
-        anyhow::ensure!(bar_secs > 0, "simulated feed '{}': bar_secs must be > 0", cfg.id);
+        anyhow::ensure!(
+            bar_secs > 0,
+            "simulated feed '{}': bar_secs must be > 0",
+            cfg.id
+        );
         let bar_secs = i64::try_from(bar_secs)?;
         let mut names = std::collections::BTreeSet::new();
         let mut symbols = Vec::new();
         for s in &cfg.symbols {
-            anyhow::ensure!(names.insert(s.symbol.clone()), "simulated feed '{}': duplicate symbol {}", cfg.id, s.symbol);
+            anyhow::ensure!(
+                names.insert(s.symbol.clone()),
+                "simulated feed '{}': duplicate symbol {}",
+                cfg.id,
+                s.symbol
+            );
             anyhow::ensure!(
                 s.start_price.is_finite() && s.start_price > 0.0,
                 "simulated feed '{}': {} start_price must be > 0",
@@ -120,7 +133,10 @@ impl SimulatedFeed {
             bar_secs,
             history_bars: i64::from(cfg.history_bars),
             half_spread_bps: cfg.half_spread_bps,
-            state: Mutex::new(State { next_start: None, symbols }),
+            state: Mutex::new(State {
+                next_start: None,
+                symbols,
+            }),
         })
     }
 
@@ -130,12 +146,24 @@ impl SimulatedFeed {
         let z = s.rng.normal();
         let open = s.price;
         let close = open * ((s.cfg.drift - 0.5 * s.cfg.vol * s.cfg.vol) * dt + sig * z).exp();
-        anyhow::ensure!(close.is_finite() && close > 0.0, "simulated price for {} left the finite range", s.cfg.symbol);
+        anyhow::ensure!(
+            close.is_finite() && close > 0.0,
+            "simulated price for {} left the finite range",
+            s.cfg.symbol
+        );
         let high = open.max(close) * (1.0 + (sig * 0.5 * s.rng.uniform()).min(0.5));
         let low = open.min(close) * (1.0 - (sig * 0.5 * s.rng.uniform()).min(0.5));
         let volume = 1_000.0 * (1.0 + s.rng.uniform());
         s.price = close;
-        Ok(Bar { symbol: s.cfg.symbol.clone(), start, open, high, low, close, volume })
+        Ok(Bar {
+            symbol: s.cfg.symbol.clone(),
+            start,
+            open,
+            high,
+            low,
+            close,
+            volume,
+        })
     }
 }
 
@@ -174,7 +202,12 @@ impl MarketFeed for SimulatedFeed {
         }
         st.next_start = Some(next);
         for s in &st.symbols {
-            sink.update_quote(quote_around(&s.cfg.symbol, s.price, self.half_spread_bps, now));
+            sink.update_quote(quote_around(
+                &s.cfg.symbol,
+                s.price,
+                self.half_spread_bps,
+                now,
+            ));
             written += 1;
         }
         Ok(written)

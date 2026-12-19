@@ -25,14 +25,41 @@ async fn full_chain_is_journaled_with_causality() {
     let item = h.item("Central bank raises rates");
     let st = h.pipeline.tick().await;
 
-    assert_eq!((st.items, st.event_updates, st.signals, st.decisions), (1, 1, 1, 1));
-    assert_eq!((st.intents_submitted, st.orders, st.fills, st.errors), (1, 1, 1, 0));
-    assert_eq!(h.kinds(), ["raw_item", "event_update", "signal", "risk_decision", "order", "fill", "snapshot"]);
+    assert_eq!(
+        (st.items, st.event_updates, st.signals, st.decisions),
+        (1, 1, 1, 1)
+    );
+    assert_eq!(
+        (st.intents_submitted, st.orders, st.fills, st.errors),
+        (1, 1, 1, 0)
+    );
+    assert_eq!(
+        h.kinds(),
+        [
+            "raw_item",
+            "event_update",
+            "signal",
+            "risk_decision",
+            "order",
+            "fill",
+            "snapshot"
+        ]
+    );
 
     let fill = fills(&h).pop().unwrap();
     let trace = h.journal.trace(fill.id).unwrap();
     let kinds: Vec<&str> = trace.entries.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["raw_item", "event_update", "signal", "risk_decision", "order", "fill"]);
+    assert_eq!(
+        kinds,
+        [
+            "raw_item",
+            "event_update",
+            "signal",
+            "risk_decision",
+            "order",
+            "fill"
+        ]
+    );
     assert_eq!(trace.entries[0].id, item.id);
     // The same trace is reachable from the raw item.
     assert_eq!(h.journal.trace(item.id).unwrap().entries.len(), 6);
@@ -43,7 +70,10 @@ async fn full_chain_is_journaled_with_causality() {
     assert!(m.contains("at_decisions_total{verdict=\"approved\"} 1"));
     assert!(m.contains("at_fills_total 1"));
     assert!(m.contains("at_stage_latency_seconds_count{stage=\"fill\"} 1"));
-    assert_eq!(h.pipeline.metrics().gauge_value("at_equity", &[]), Some(10_000.0));
+    assert_eq!(
+        h.pipeline.metrics().gauge_value("at_equity", &[]),
+        Some(10_000.0)
+    );
 }
 
 #[tokio::test]
@@ -84,19 +114,46 @@ async fn verifier_failures_are_isolated_alerted_and_rate_limited() {
     let alerts = h.alerts();
     // One error alert + one panic alert; the two later errors were suppressed.
     assert_eq!(alerts.len(), 2, "{alerts:#?}");
-    assert!(alerts.iter().any(|a| a.severity == Severity::Warning && a.message.contains("verifier exploded")));
-    assert!(alerts.iter().any(|a| a.severity == Severity::Critical && a.message.contains("verifier panicked")));
-    assert_eq!(h.pipeline.metrics().counter_value("at_alerts_suppressed_total", &[]), 2);
-    assert_eq!(h.pipeline.metrics().counter_value("at_stage_errors_total", &[("stage", "verifier")]), 4);
+    assert!(alerts
+        .iter()
+        .any(|a| a.severity == Severity::Warning && a.message.contains("verifier exploded")));
+    assert!(alerts
+        .iter()
+        .any(|a| a.severity == Severity::Critical && a.message.contains("verifier panicked")));
+    assert_eq!(
+        h.pipeline
+            .metrics()
+            .counter_value("at_alerts_suppressed_total", &[]),
+        2
+    );
+    assert_eq!(
+        h.pipeline
+            .metrics()
+            .counter_value("at_stage_errors_total", &[("stage", "verifier")]),
+        4
+    );
 
     // After the window the alert is re-emitted and reports how many were suppressed.
     h.advance(301);
     h.item("VERIFIER_ERR 4");
     h.pipeline.tick().await;
     let last = h.alerts().pop().unwrap();
-    assert!(last.message.contains("(2 similar alerts suppressed)"), "{}", last.message);
+    assert!(
+        last.message.contains("(2 similar alerts suppressed)"),
+        "{}",
+        last.message
+    );
     // Alert links to the offending item so the trace shows it.
-    assert_eq!(h.journal.trace(last.related_ids[0]).unwrap().entries.last().unwrap().kind, "alert");
+    assert_eq!(
+        h.journal
+            .trace(last.related_ids[0])
+            .unwrap()
+            .entries
+            .last()
+            .unwrap()
+            .kind,
+        "alert"
+    );
     h.journal.verify_chain().unwrap();
 }
 
@@ -106,7 +163,10 @@ async fn reasoner_failure_keeps_the_event_and_continues() {
     h.item("REASONER_ERR boom");
     h.item("fine");
     let st = h.pipeline.tick().await;
-    assert_eq!((st.event_updates, st.signals, st.fills, st.errors), (2, 1, 1, 1));
+    assert_eq!(
+        (st.event_updates, st.signals, st.fills, st.errors),
+        (2, 1, 1, 1)
+    );
     assert!(h.alerts()[0].message.starts_with("reasoner failed"));
 }
 
@@ -120,12 +180,32 @@ async fn executor_error_and_panic_are_isolated_and_linked_to_the_intent() {
     assert_eq!(st.errors, 2);
     assert_eq!(st.fills, 1);
     assert_eq!(st.intents_submitted, 3);
-    let alert = h.alerts().into_iter().find(|a| a.message.contains("broker connection refused")).unwrap();
+    let alert = h
+        .alerts()
+        .into_iter()
+        .find(|a| a.message.contains("broker connection refused"))
+        .unwrap();
     assert_eq!(alert.related_ids.len(), 2);
     // Tracing from the decision shows the decision followed by the failure alert.
     let decision_id = alert.related_ids[1];
-    let kinds: Vec<String> = h.journal.trace(decision_id).unwrap().entries.iter().map(|e| e.kind.clone()).collect();
-    assert_eq!(kinds, ["raw_item", "event_update", "signal", "risk_decision", "alert"]);
+    let kinds: Vec<String> = h
+        .journal
+        .trace(decision_id)
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.kind.clone())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "raw_item",
+            "event_update",
+            "signal",
+            "risk_decision",
+            "alert"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -135,8 +215,12 @@ async fn execution_rejections_alert_and_schedules_are_noted() {
     h.item("EXEC_SCHEDULE");
     h.pipeline.tick().await;
     let alerts = h.alerts();
-    assert!(alerts.iter().any(|a| a.severity == Severity::Warning && a.message.contains("execution rejected: venue closed")));
-    let note = alerts.iter().find(|a| a.message.contains("Scheduled")).unwrap();
+    assert!(alerts.iter().any(|a| a.severity == Severity::Warning
+        && a.message.contains("execution rejected: venue closed")));
+    let note = alerts
+        .iter()
+        .find(|a| a.message.contains("Scheduled"))
+        .unwrap();
     assert_eq!(note.severity, Severity::Info);
 }
 
@@ -161,7 +245,12 @@ async fn risk_rejection_is_journaled_and_nothing_is_submitted() {
     let st = h.pipeline.tick().await;
     assert_eq!((st.decisions, st.intents_submitted, st.fills), (1, 0, 0));
     assert!(h.exec.submitted.lock().unwrap().is_empty());
-    assert_eq!(h.pipeline.metrics().counter_value("at_decisions_total", &[("verdict", "rejected")]), 1);
+    assert_eq!(
+        h.pipeline
+            .metrics()
+            .counter_value("at_decisions_total", &[("verdict", "rejected")]),
+        1
+    );
 }
 
 #[tokio::test]
@@ -171,7 +260,10 @@ async fn rejected_decision_with_intents_is_never_submitted() {
     h.item("RISK_REJECT");
     h.pipeline.tick().await;
     assert!(h.exec.submitted.lock().unwrap().is_empty());
-    assert!(h.alerts().iter().any(|a| a.message.contains("attached intents")));
+    assert!(h
+        .alerts()
+        .iter()
+        .any(|a| a.message.contains("attached intents")));
 }
 
 #[tokio::test]
@@ -182,17 +274,42 @@ async fn kill_switch_activation_halts_and_blocks_submits() {
     assert!(!h.pipeline.halt("again").await);
     assert_eq!(h.risk.mode(), TradingMode::Halted);
     assert!(h.dir.path().join("KILL").exists());
-    let crit: Vec<_> = h.alerts().into_iter().filter(|a| a.severity == Severity::Critical).collect();
+    let crit: Vec<_> = h
+        .alerts()
+        .into_iter()
+        .filter(|a| a.severity == Severity::Critical)
+        .collect();
     assert_eq!(crit.len(), 1, "announced exactly once");
     assert!(crit[0].message.contains("test halt"));
 
     h.item("anything");
     let st = h.pipeline.tick().await;
-    assert_eq!((st.signals, st.decisions, st.intents_blocked, st.intents_submitted, st.fills), (1, 1, 1, 0, 0));
+    assert_eq!(
+        (
+            st.signals,
+            st.decisions,
+            st.intents_blocked,
+            st.intents_submitted,
+            st.fills
+        ),
+        (1, 1, 1, 0, 0)
+    );
     assert!(h.exec.submitted.lock().unwrap().is_empty());
-    assert_eq!(h.exec.on_tick_calls.load(Ordering::SeqCst), 0, "no executor ticks while halted");
-    assert!(h.alerts().iter().any(|a| a.message.contains("not submitted: kill switch active")));
-    assert_eq!(h.pipeline.metrics().gauge_value("at_kill_switch_active", &[]), Some(1.0));
+    assert_eq!(
+        h.exec.on_tick_calls.load(Ordering::SeqCst),
+        0,
+        "no executor ticks while halted"
+    );
+    assert!(h
+        .alerts()
+        .iter()
+        .any(|a| a.message.contains("not submitted: kill switch active")));
+    assert_eq!(
+        h.pipeline
+            .metrics()
+            .gauge_value("at_kill_switch_active", &[]),
+        Some(1.0)
+    );
 }
 
 #[tokio::test]
@@ -206,7 +323,10 @@ async fn kill_file_created_by_an_operator_is_detected_on_the_next_tick() {
     let st = h.pipeline.tick().await;
     assert_eq!(h.risk.mode(), TradingMode::Halted);
     assert_eq!((st.intents_blocked, st.fills), (1, 0));
-    assert!(h.alerts().iter().any(|a| a.severity == Severity::Critical && a.source == "platform.kill_switch"));
+    assert!(h
+        .alerts()
+        .iter()
+        .any(|a| a.severity == Severity::Critical && a.source == "platform.kill_switch"));
 }
 
 #[tokio::test]
@@ -248,23 +368,49 @@ async fn journal_failure_fails_closed_and_engages_the_kill_switch() {
     }
     let st = h.pipeline.tick().await;
     assert_eq!(st.items, 4);
-    assert_eq!(h.verifier.calls.load(Ordering::SeqCst), 0, "unjournaled items are not processed");
-    assert!(h.pipeline.kill_switch().is_active(), "kill switch must engage after repeated journal failures");
+    assert_eq!(
+        h.verifier.calls.load(Ordering::SeqCst),
+        0,
+        "unjournaled items are not processed"
+    );
+    assert!(
+        h.pipeline.kill_switch().is_active(),
+        "kill switch must engage after repeated journal failures"
+    );
     assert_eq!(h.risk.mode(), TradingMode::Halted);
     assert!(h.exec.submitted.lock().unwrap().is_empty());
-    assert!(h.pipeline.metrics().counter_value("at_journal_failures_total", &[]) >= 3);
+    assert!(
+        h.pipeline
+            .metrics()
+            .counter_value("at_journal_failures_total", &[])
+            >= 3
+    );
 }
 
 #[tokio::test]
 async fn risk_snapshot_alerts_are_journaled_and_rate_limited() {
     let h = harness();
-    *h.risk.snapshot_alerts.lock().unwrap() = vec![Alert::new(h.clock.now(), Severity::Critical, "risk.circuit_breaker", "daily drawdown 4%")];
+    *h.risk.snapshot_alerts.lock().unwrap() = vec![Alert::new(
+        h.clock.now(),
+        Severity::Critical,
+        "risk.circuit_breaker",
+        "daily drawdown 4%",
+    )];
     h.pipeline.tick().await;
     h.advance(10);
     // The risk engine emits a fresh alert (new id) on every snapshot while the breaker is tripped.
-    *h.risk.snapshot_alerts.lock().unwrap() = vec![Alert::new(h.clock.now(), Severity::Critical, "risk.circuit_breaker", "daily drawdown 4%")];
+    *h.risk.snapshot_alerts.lock().unwrap() = vec![Alert::new(
+        h.clock.now(),
+        Severity::Critical,
+        "risk.circuit_breaker",
+        "daily drawdown 4%",
+    )];
     h.pipeline.tick().await;
-    let n = h.alerts().iter().filter(|a| a.source == "risk.circuit_breaker").count();
+    let n = h
+        .alerts()
+        .iter()
+        .filter(|a| a.source == "risk.circuit_breaker")
+        .count();
     assert_eq!(n, 1);
 }
 
@@ -293,7 +439,12 @@ async fn reconcile_mismatch_goes_reduce_only_and_ok_is_quiet() {
 async fn feeds_write_market_data_and_failing_feeds_do_not_stop_the_tick() {
     // The feed only reads the time to pick a scripted price, so its own clock is fine here.
     let feed_clock = Arc::new(SimClock::new(at_core::testkit::t0()));
-    let feed = Arc::new(StubFeed { clock: feed_clock, start: at_core::testkit::t0(), prices: vec![123.0], fail: Default::default() });
+    let feed = Arc::new(StubFeed {
+        clock: feed_clock,
+        start: at_core::testkit::t0(),
+        prices: vec![123.0],
+        fail: Default::default(),
+    });
     let h = harness_with(|_| {}, vec![feed.clone()]);
     let st = h.pipeline.tick().await;
     assert_eq!(st.feed_updates, 1);
@@ -334,7 +485,10 @@ async fn construction_validates_config_and_required_env() {
     cfg.notifiers.telegram.enabled = true;
     cfg.notifiers.telegram.token_env = "AT_PLATFORM_TEST_DEFINITELY_UNSET_TOKEN".into();
     let err = format!("{:#}", mk(cfg).err().unwrap());
-    assert!(err.contains("AT_PLATFORM_TEST_DEFINITELY_UNSET_TOKEN"), "{err}");
+    assert!(
+        err.contains("AT_PLATFORM_TEST_DEFINITELY_UNSET_TOKEN"),
+        "{err}"
+    );
 }
 
 #[tokio::test]

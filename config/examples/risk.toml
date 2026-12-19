@@ -18,13 +18,16 @@ cash_reserve_fraction = 0.02         # buys never consume the last 2% of equity 
 cooldown_hours = 24                  # no opposite trade on a symbol within this window unless Confirmed
 
 # --- rotation / hedging ------------------------------------------------------------------
-rotation_delay_secs = 30             # rotation buys wait this long after the sale
+rotation_delay_secs = 30             # minimum wait; at-exec also gates Rotate on the Reduce fills
 allow_short_hedges = false           # hedges create short positions: off by default
 hedge_ratio = 1.0                    # x beta x reduced notional
 
 # --- price protection and expiry ---------------------------------------------------------
 band_urgent = 0.03
 band_normal = 0.01
+# Reduce/Unwind intents scheduled for a closed market's next open use this WIDE band so they survive an
+# opening gap. Risk-adding legs keep the tight bands above. TEFAS intents carry no limit at all (next-NAV fills).
+band_scheduled_reduce = 0.10
 ttl_urgent_secs = 1800
 ttl_normal_secs = 86400
 ttl_scheduled_secs = 86400           # counted from not_before

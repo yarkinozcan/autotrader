@@ -47,15 +47,21 @@ pub struct ReplayJsonlSource {
 impl ReplayJsonlSource {
     /// Parse JSONL text. Blank lines and lines starting with `#` are ignored. Any malformed
     /// line is an error naming its line number (a replay must never silently lose data).
-    pub fn from_jsonl(id: &str, poll_secs: u64, content: &str, rt: &IngestRuntime) -> anyhow::Result<Self> {
+    pub fn from_jsonl(
+        id: &str,
+        poll_secs: u64,
+        content: &str,
+        rt: &IngestRuntime,
+    ) -> anyhow::Result<Self> {
         let mut records: Vec<Record> = Vec::new();
         for (n, line) in content.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let rec: Record = serde_json::from_str(line)
-                .with_context(|| format!("replay_jsonl '{id}': line {} is not a valid record", n + 1))?;
+            let rec: Record = serde_json::from_str(line).with_context(|| {
+                format!("replay_jsonl '{id}': line {} is not a valid record", n + 1)
+            })?;
             anyhow::ensure!(
                 !rec.source_id.trim().is_empty(),
                 "replay_jsonl '{id}': line {} has an empty source_id",
@@ -76,8 +82,14 @@ impl ReplayJsonlSource {
     }
 
     /// Read `path` and parse it with [`from_jsonl`](Self::from_jsonl).
-    pub fn from_file(id: &str, poll_secs: u64, path: &str, rt: &IngestRuntime) -> anyhow::Result<Self> {
-        let content = std::fs::read_to_string(path).with_context(|| format!("replay_jsonl '{id}': cannot read {path}"))?;
+    pub fn from_file(
+        id: &str,
+        poll_secs: u64,
+        path: &str,
+        rt: &IngestRuntime,
+    ) -> anyhow::Result<Self> {
+        let content = std::fs::read_to_string(path)
+            .with_context(|| format!("replay_jsonl '{id}': cannot read {path}"))?;
         Self::from_jsonl(id, poll_secs, &content, rt)
     }
 
@@ -117,7 +129,9 @@ impl Source for ReplayJsonlSource {
                 continue;
             }
             let mut metadata = r.metadata.clone();
-            metadata.entry("adapter".into()).or_insert_with(|| "replay_jsonl".into());
+            metadata
+                .entry("adapter".into())
+                .or_insert_with(|| "replay_jsonl".into());
             out.push(RawItem {
                 id: new_id(),
                 source_id: r.source_id.clone(),

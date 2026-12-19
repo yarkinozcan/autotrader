@@ -65,12 +65,17 @@ pub fn build_llm(cfg: &LlmConfig, http: Arc<dyn HttpClient>) -> anyhow::Result<A
     match cfg.provider {
         LlmProvider::RuleBased => Ok(Arc::new(RuleBasedLlm::new())),
         LlmProvider::Anthropic => {
-            let key = std::env::var(&cfg.api_key_env)
-                .map_err(|_| anyhow::anyhow!("environment variable {} is not set", cfg.api_key_env))?;
+            let key = std::env::var(&cfg.api_key_env).map_err(|_| {
+                anyhow::anyhow!("environment variable {} is not set", cfg.api_key_env)
+            })?;
             if key.trim().is_empty() {
                 anyhow::bail!("environment variable {} is empty", cfg.api_key_env);
             }
-            Ok(Arc::new(AnthropicClient::new(cfg, key.trim().to_string(), http)))
+            Ok(Arc::new(AnthropicClient::new(
+                cfg,
+                key.trim().to_string(),
+                http,
+            )))
         }
     }
 }
@@ -93,7 +98,10 @@ mod tests {
             api_key_env: "AT_REASON_TEST_KEY_DEFINITELY_UNSET".into(),
             ..LlmConfig::default()
         };
-        let err = build_llm(&cfg, Arc::new(CannedHttp::new())).err().unwrap().to_string();
+        let err = build_llm(&cfg, Arc::new(CannedHttp::new()))
+            .err()
+            .unwrap()
+            .to_string();
         assert!(err.contains("AT_REASON_TEST_KEY_DEFINITELY_UNSET"), "{err}");
     }
 }

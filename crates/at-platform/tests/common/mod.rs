@@ -36,11 +36,21 @@ impl Verifier for StubVerifier {
         if item.title.starts_with("NOISE") {
             return Ok(None);
         }
-        let state = if item.title.starts_with("DEBUNK") { EventState::Debunked } else { EventState::Confirmed };
+        let state = if item.title.starts_with("DEBUNK") {
+            EventState::Debunked
+        } else {
+            EventState::Confirmed
+        };
         let mut event = at_core::testkit::sample_event(state, item.received_at);
         event.title = item.title.clone();
         event.item_ids = vec![item.id];
-        Ok(Some(EventUpdate { id: new_id(), at: item.received_at, event, change: EventChange::New, trigger_item: item }))
+        Ok(Some(EventUpdate {
+            id: new_id(),
+            at: item.received_at,
+            event,
+            change: EventChange::New,
+            trigger_item: item,
+        }))
     }
 
     async fn record_outcome(&self, _: Id, _: bool) -> anyhow::Result<()> {
@@ -74,7 +84,13 @@ impl Reasoner for StubReasoner {
         } else {
             "BTCTRY"
         };
-        let mut s = at_core::testkit::sample_signal(symbol, Direction::Bullish, update.event.state, 0.8, update.at);
+        let mut s = at_core::testkit::sample_signal(
+            symbol,
+            Direction::Bullish,
+            update.event.state,
+            0.8,
+            update.at,
+        );
         s.event_id = update.event.id;
         Ok(vec![s])
     }
@@ -105,7 +121,15 @@ impl Default for StubRisk {
     }
 }
 
-fn intent(decision_id: Id, signal: Option<&Signal>, event_id: Option<Id>, symbol: &str, side: Side, kind: IntentKind, at: Timestamp) -> OrderIntent {
+fn intent(
+    decision_id: Id,
+    signal: Option<&Signal>,
+    event_id: Option<Id>,
+    symbol: &str,
+    side: Side,
+    kind: IntentKind,
+    at: Timestamp,
+) -> OrderIntent {
     OrderIntent {
         id: new_id(),
         decision_id,
@@ -128,20 +152,37 @@ impl RiskGate for StubRisk {
     fn evaluate(&self, signal: &Signal, _: &PortfolioSnapshot) -> RiskDecision {
         self.evaluations.fetch_add(1, Ordering::SeqCst);
         let id = new_id();
-        let halted = *self.mode.lock().unwrap() == TradingMode::Halted && !self.ignore_mode.load(Ordering::SeqCst);
+        let halted = *self.mode.lock().unwrap() == TradingMode::Halted
+            && !self.ignore_mode.load(Ordering::SeqCst);
         let reject = halted || signal.symbol == "REJECTME";
         let intents = if reject && !self.rejected_with_intents.load(Ordering::SeqCst) {
             vec![]
         } else {
-            vec![intent(id, Some(signal), Some(signal.event_id), &signal.symbol, Side::Buy, IntentKind::Increase, signal.created_at)]
+            vec![intent(
+                id,
+                Some(signal),
+                Some(signal.event_id),
+                &signal.symbol,
+                Side::Buy,
+                IntentKind::Increase,
+                signal.created_at,
+            )]
         };
         RiskDecision {
             id,
             signal_id: Some(signal.id),
             event_id: Some(signal.event_id),
             at: signal.created_at,
-            verdict: if reject { Verdict::Rejected } else { Verdict::Approved },
-            reasons: if reject { vec!["stub reject".into()] } else { vec![] },
+            verdict: if reject {
+                Verdict::Rejected
+            } else {
+                Verdict::Approved
+            },
+            reasons: if reject {
+                vec!["stub reject".into()]
+            } else {
+                vec![]
+            },
             checks: vec![],
             intents,
         }
@@ -160,7 +201,15 @@ impl RiskGate for StubRisk {
             verdict: Verdict::Approved,
             reasons: vec!["debunked: unwind".into()],
             checks: vec![],
-            intents: vec![intent(id, None, Some(update.event.id), "BTCTRY", Side::Sell, IntentKind::Unwind, update.at)],
+            intents: vec![intent(
+                id,
+                None,
+                Some(update.event.id),
+                "BTCTRY",
+                Side::Sell,
+                IntentKind::Unwind,
+                update.at,
+            )],
         })
     }
 
@@ -174,7 +223,10 @@ impl RiskGate for StubRisk {
 
     fn set_mode(&self, mode: TradingMode, reason: &str) {
         *self.mode.lock().unwrap() = mode;
-        self.mode_history.lock().unwrap().push((mode, reason.to_string()));
+        self.mode_history
+            .lock()
+            .unwrap()
+            .push((mode, reason.to_string()));
     }
 }
 
@@ -198,7 +250,10 @@ impl StubExecutor {
         StubExecutor {
             md,
             clock,
-            ledger: Mutex::new(Ledger { cash, positions: BTreeMap::new() }),
+            ledger: Mutex::new(Ledger {
+                cash,
+                positions: BTreeMap::new(),
+            }),
             submitted: Mutex::new(vec![]),
             on_tick_calls: AtomicUsize::new(0),
             reconcile_ok: AtomicBool::new(true),
@@ -219,10 +274,24 @@ impl Executor for StubExecutor {
             "FAILEXEC" => anyhow::bail!("broker connection refused"),
             "PANICEXEC" => panic!("executor panicked"),
             "REJECTEXEC" => {
-                return Ok(ExecutionReport { intent_id: intent.id, at: now, status: ExecStatus::Rejected, orders: vec![], fills: vec![], detail: "venue closed".into() })
+                return Ok(ExecutionReport {
+                    intent_id: intent.id,
+                    at: now,
+                    status: ExecStatus::Rejected,
+                    orders: vec![],
+                    fills: vec![],
+                    detail: "venue closed".into(),
+                })
             }
             "SCHEDEXEC" => {
-                return Ok(ExecutionReport { intent_id: intent.id, at: now, status: ExecStatus::Scheduled, orders: vec![], fills: vec![], detail: "waiting for open".into() })
+                return Ok(ExecutionReport {
+                    intent_id: intent.id,
+                    at: now,
+                    status: ExecStatus::Scheduled,
+                    orders: vec![],
+                    fills: vec![],
+                    detail: "waiting for open".into(),
+                })
             }
             _ => {}
         }
@@ -230,7 +299,8 @@ impl Executor for StubExecutor {
         {
             let mut l = self.ledger.lock().unwrap();
             l.cash -= intent.side.sign() * intent.quantity * price;
-            *l.positions.entry(intent.symbol.clone()).or_default() += intent.side.sign() * intent.quantity;
+            *l.positions.entry(intent.symbol.clone()).or_default() +=
+                intent.side.sign() * intent.quantity;
         }
         let order = Order {
             id: new_id(),
@@ -264,7 +334,14 @@ impl Executor for StubExecutor {
             at: now,
             broker: "stub".into(),
         };
-        Ok(ExecutionReport { intent_id: intent.id, at: now, status: ExecStatus::Completed, orders: vec![order], fills: vec![fill], detail: String::new() })
+        Ok(ExecutionReport {
+            intent_id: intent.id,
+            at: now,
+            status: ExecStatus::Completed,
+            orders: vec![order],
+            fills: vec![fill],
+            detail: String::new(),
+        })
     }
 
     async fn on_tick(&self) -> anyhow::Result<Vec<ExecutionReport>> {
@@ -280,11 +357,25 @@ impl Executor for StubExecutor {
             .filter(|(_, q)| **q != 0.0)
             .map(|(s, q)| {
                 let px = self.price(s, 100.0);
-                Position { symbol: s.clone(), quantity: *q, avg_price: px, market_price: px, market_value: q * px }
+                Position {
+                    symbol: s.clone(),
+                    quantity: *q,
+                    avg_price: px,
+                    market_price: px,
+                    market_value: q * px,
+                }
             })
             .collect();
         let equity = l.cash + positions.iter().map(|p| p.market_value).sum::<f64>();
-        PortfolioSnapshot { at: self.clock.now(), base_currency: "TRY".into(), cash: l.cash, positions, equity, event_exposure: vec![], open_orders: 0 }
+        PortfolioSnapshot {
+            at: self.clock.now(),
+            base_currency: "TRY".into(),
+            cash: l.cash,
+            positions,
+            equity,
+            event_exposure: vec![],
+            open_orders: 0,
+        }
     }
 
     async fn reconcile(&self) -> anyhow::Result<ReconcileReport> {
@@ -292,8 +383,20 @@ impl Executor for StubExecutor {
         Ok(ReconcileReport {
             at: self.clock.now(),
             ok,
-            mismatches: if ok { vec![] } else { vec![PositionMismatch { symbol: "BTCTRY".into(), ledger_qty: 10.0, broker_qty: 9.0 }] },
-            detail: if ok { "ok".into() } else { "BTCTRY differs".into() },
+            mismatches: if ok {
+                vec![]
+            } else {
+                vec![PositionMismatch {
+                    symbol: "BTCTRY".into(),
+                    ledger_qty: 10.0,
+                    broker_qty: 9.0,
+                }]
+            },
+            detail: if ok {
+                "ok".into()
+            } else {
+                "BTCTRY differs".into()
+            },
         })
     }
 }
@@ -412,7 +515,10 @@ pub fn harness() -> Harness {
     harness_with(|_| {}, vec![])
 }
 
-pub fn harness_with(tweak: impl FnOnce(&mut PlatformConfig), feeds: Vec<Arc<dyn MarketFeed>>) -> Harness {
+pub fn harness_with(
+    tweak: impl FnOnce(&mut PlatformConfig),
+    feeds: Vec<Arc<dyn MarketFeed>>,
+) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = test_config(dir.path());
     tweak(&mut cfg);
@@ -442,7 +548,17 @@ pub fn harness_with(tweak: impl FnOnce(&mut PlatformConfig), feeds: Vec<Arc<dyn 
         http: Arc::new(CannedHttp::new()),
     };
     let pipeline = Arc::new(Pipeline::new(parts, cfg).unwrap());
-    Harness { pipeline, clock, verifier, risk, exec, md, journal, source, dir }
+    Harness {
+        pipeline,
+        clock,
+        verifier,
+        risk,
+        exec,
+        md,
+        journal,
+        source,
+        dir,
+    }
 }
 
 impl Harness {
@@ -454,7 +570,12 @@ impl Harness {
     }
 
     pub fn kinds(&self) -> Vec<String> {
-        self.journal.range(None, 0, i64::MAX, 10_000).unwrap().into_iter().map(|e| e.kind).collect()
+        self.journal
+            .range(None, 0, i64::MAX, 10_000)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.kind)
+            .collect()
     }
 
     pub fn alerts(&self) -> Vec<Alert> {

@@ -83,3 +83,15 @@ then-current quote with no spread/slippage. `BrokerAck::fills` is cumulative per
   the journal in at-platform is the durable record.
 * No partial fills or market impact in the paper broker; limit orders never queue behind others.
 * `open_orders` in snapshots = unfinished non-parent orders + scheduled intents.
+
+## Updates after the end-to-end replay
+
+* **TEFAS orders are always Market (NAV) orders with `limit_price = None`** (the next NAV is unknown at placement);
+  the report detail notes when an intent's limit was not applicable.
+* **Rotate dependency:** a Rotate whose `decision_id` has a Reduce in this engine waits (reported `Scheduled`) until every
+  such Reduce is finished. It is then scaled by the filled fraction of the Reduce notional (`qty * reference_price`),
+  rounded with `Asset::round_qty`, and sent; if nothing filled (or it rounds to 0) it is `Rejected` with
+  "parent reduction did not fill". Its expiry window (`expires_at - max(not_before, created_at)`) starts at that moment.
+  Rotates without a Reduce in the engine behave as before.
+* **Expiry vs. accepted orders:** a TEFAS intent whose order the broker holds is never reported `Expired` (and no
+  "intent expired" note); its status follows the order. Only intents that never reached a broker expire on their own.

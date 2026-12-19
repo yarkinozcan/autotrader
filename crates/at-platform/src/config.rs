@@ -82,7 +82,9 @@ impl PlatformConfig {
 
     /// Effective journal database path.
     pub fn journal_file(&self) -> PathBuf {
-        self.journal_path.clone().unwrap_or_else(|| self.data_dir.join("journal.sqlite"))
+        self.journal_path
+            .clone()
+            .unwrap_or_else(|| self.data_dir.join("journal.sqlite"))
     }
 
     /// Reject settings that would make the loops spin or never fire.
@@ -99,8 +101,14 @@ impl PlatformConfig {
         for (name, v) in positive {
             anyhow::ensure!(v > 0, "platform.{name} must be > 0");
         }
-        anyhow::ensure!(self.channel_capacity > 0, "platform.channel_capacity must be > 0");
-        anyhow::ensure!(self.alert_after_failures > 0, "platform.alert_after_failures must be > 0");
+        anyhow::ensure!(
+            self.channel_capacity > 0,
+            "platform.channel_capacity must be > 0"
+        );
+        anyhow::ensure!(
+            self.alert_after_failures > 0,
+            "platform.alert_after_failures must be > 0"
+        );
         anyhow::ensure!(
             self.backoff_max_secs >= self.backoff_initial_secs,
             "platform.backoff_max_secs must be >= backoff_initial_secs"
@@ -133,7 +141,10 @@ pub struct LogNotifierConfig {
 
 impl Default for LogNotifierConfig {
     fn default() -> Self {
-        LogNotifierConfig { enabled: true, min_severity: Severity::Info }
+        LogNotifierConfig {
+            enabled: true,
+            min_severity: Severity::Info,
+        }
     }
 }
 
@@ -202,15 +213,23 @@ mod tests {
 
     #[test]
     fn shipped_example_parses() {
-        let c = PlatformConfig::from_toml_str(include_str!("../../../config/examples/platform.toml")).unwrap();
+        let c =
+            PlatformConfig::from_toml_str(include_str!("../../../config/examples/platform.toml"))
+                .unwrap();
         assert_eq!(c.tick_interval_secs, 5);
         assert_eq!(c.notifiers.telegram.token_env, "TELEGRAM_BOT_TOKEN");
     }
 
     #[test]
     fn missing_table_gives_defaults_and_zero_intervals_fail() {
-        assert_eq!(PlatformConfig::from_toml_str("").unwrap(), PlatformConfig::default());
+        assert_eq!(
+            PlatformConfig::from_toml_str("").unwrap(),
+            PlatformConfig::default()
+        );
         assert!(PlatformConfig::from_toml_str("[platform]\ntick_interval_secs = 0").is_err());
-        assert!(PlatformConfig::from_toml_str("[platform]\nbackoff_initial_secs = 10\nbackoff_max_secs = 1").is_err());
+        assert!(PlatformConfig::from_toml_str(
+            "[platform]\nbackoff_initial_secs = 10\nbackoff_max_secs = 1"
+        )
+        .is_err());
     }
 }

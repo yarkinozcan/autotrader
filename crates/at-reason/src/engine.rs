@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
 use at_core::{
-    new_id, AgentNote, AssetUniverse, CatalystType, Clock, EventChange, EventState, EventUpdate, Id, MarketData,
-    Reasoner, ReasoningTrace, Signal, Stance, TimeHorizon, Timestamp, Urgency,
+    new_id, AgentNote, AssetUniverse, CatalystType, Clock, EventChange, EventState, EventUpdate,
+    Id, MarketData, Reasoner, ReasoningTrace, Signal, Stance, TimeHorizon, Timestamp, Urgency,
 };
 use chrono::Duration;
 use tracing::{debug, info, warn};
@@ -84,7 +84,9 @@ impl ReasoningEngine {
                 let last = memo.map_or(0.0, |e| e.last_credibility);
                 ev.credibility - last >= self.cfg.reanalysis_credibility_delta
             }
-            EventChange::New | EventChange::StateChanged { .. } => memo.is_none_or(|e| !e.analyzed.contains(&ev.state)),
+            EventChange::New | EventChange::StateChanged { .. } => {
+                memo.is_none_or(|e| !e.analyzed.contains(&ev.state))
+            }
         };
         if admit {
             m.in_flight.insert(ev.id);
@@ -130,7 +132,9 @@ impl ReasoningEngine {
         }
 
         // b. propagate
-        let props = self.graph.propagate(&triage.seeds, self.cfg.max_depth, self.cfg.decay);
+        let props = self
+            .graph
+            .propagate(&triage.seeds, self.cfg.max_depth, self.cfg.decay);
         let candidates = self.candidates(props);
         if candidates.is_empty() {
             debug!(event = %ev.id, "no candidate above min_impact");
@@ -139,18 +143,27 @@ impl ReasoningEngine {
 
         // c. specialist
         let specialist = Specialist::for_catalyst(triage.catalyst);
-        let (assessments, specialist_model) = self.council.specialist(specialist, update, &triage, &candidates).await?;
+        let (assessments, specialist_model) = self
+            .council
+            .specialist(specialist, update, &triage, &candidates)
+            .await?;
         let agreeing: Vec<_> = assessments.into_iter().filter(|a| a.agree).collect();
         if agreeing.is_empty() {
             debug!(event = %ev.id, "specialist agreed with no candidate");
             return Ok(vec![]);
         }
         let agreeing_syms: BTreeSet<&str> = agreeing.iter().map(|a| a.symbol.as_str()).collect();
-        let reviewed: Vec<Propagation> =
-            candidates.iter().filter(|c| agreeing_syms.contains(c.symbol.as_str())).cloned().collect();
+        let reviewed: Vec<Propagation> = candidates
+            .iter()
+            .filter(|c| agreeing_syms.contains(c.symbol.as_str()))
+            .cloned()
+            .collect();
 
         // d. devil's advocate
-        let (critique, devil_model) = self.council.critique(update, &triage, &reviewed, &agreeing).await?;
+        let (critique, devil_model) = self
+            .council
+            .critique(update, &triage, &reviewed, &agreeing)
+            .await?;
 
         let mut models: Vec<String> = Vec::new();
         for m in [triage_model, specialist_model, devil_model] {
@@ -163,11 +176,17 @@ impl ReasoningEngine {
         // e + f. priced-in and confidence
         let mut signals = Vec::new();
         for a in &agreeing {
-            let Some(cand) = reviewed.iter().find(|c| c.symbol == a.symbol) else { continue };
+            let Some(cand) = reviewed.iter().find(|c| c.symbol == a.symbol) else {
+                continue;
+            };
             let direction = cand.direction();
             let scale = (cand.impact.abs() / 0.5).min(1.0);
             let raw = (a.confidence * scale).clamp(0.0, 1.0);
-            let (penalty, penalty_reason) = critique.penalties.get(&a.symbol).cloned().unwrap_or((0.0, String::new()));
+            let (penalty, penalty_reason) = critique
+                .penalties
+                .get(&a.symbol)
+                .cloned()
+                .unwrap_or((0.0, String::new()));
             let after_penalty = (raw - penalty).clamp(0.0, 1.0);
             let priced = priced_in::check(&PricedInParams {
                 md: self.md.as_ref(),
@@ -186,8 +205,10 @@ impl ReasoningEngine {
             }
             let urgency = if a.horizon == TimeHorizon::Intraday
                 && ev.state.at_least(EventState::Developing)
-                && matches!(triage.catalyst, CatalystType::Geopolitical | CatalystType::Technology)
-            {
+                && matches!(
+                    triage.catalyst,
+                    CatalystType::Geopolitical | CatalystType::Technology
+                ) {
                 Urgency::Urgent
             } else {
                 Urgency::Normal
@@ -207,13 +228,25 @@ impl ReasoningEngine {
                 },
                 AgentNote {
                     agent: "devils_advocate".into(),
-                    stance: if penalty > 0.0 { Stance::Oppose } else { Stance::Neutral },
-                    text: if penalty_reason.is_empty() { critique.counter_argument.clone() } else { penalty_reason },
+                    stance: if penalty > 0.0 {
+                        Stance::Oppose
+                    } else {
+                        Stance::Neutral
+                    },
+                    text: if penalty_reason.is_empty() {
+                        critique.counter_argument.clone()
+                    } else {
+                        penalty_reason
+                    },
                     confidence_delta: -(raw - after_penalty),
                 },
                 AgentNote {
                     agent: "priced_in".into(),
-                    stance: if priced.priced_in_fraction > 0.0 { Stance::Oppose } else { Stance::Neutral },
+                    stance: if priced.priced_in_fraction > 0.0 {
+                        Stance::Oppose
+                    } else {
+                        Stance::Neutral
+                    },
                     text: format!(
                         "{:.0}% of the expected {:.1}% move already realised",
                         priced.priced_in_fraction * 100.0,
@@ -244,7 +277,11 @@ impl ReasoningEngine {
                 },
             });
         }
-        signals.sort_by(|a, b| b.confidence.total_cmp(&a.confidence).then_with(|| a.symbol.cmp(&b.symbol)));
+        signals.sort_by(|a, b| {
+            b.confidence
+                .total_cmp(&a.confidence)
+                .then_with(|| a.symbol.cmp(&b.symbol))
+        });
         Ok(signals)
     }
 }

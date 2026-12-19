@@ -13,12 +13,21 @@ use at_core::{Quote, Timestamp};
 /// Quote around `close` with a symmetric half spread given in basis points.
 pub(crate) fn quote_around(symbol: &str, close: f64, half_spread_bps: f64, at: Timestamp) -> Quote {
     let h = half_spread_bps / 10_000.0;
-    Quote { symbol: symbol.to_string(), bid: Some(close * (1.0 - h)), ask: Some(close * (1.0 + h)), last: close, at }
+    Quote {
+        symbol: symbol.to_string(),
+        bid: Some(close * (1.0 - h)),
+        ask: Some(close * (1.0 + h)),
+        last: close,
+        at,
+    }
 }
 
 /// Validate a half-spread in basis points.
 pub(crate) fn check_spread(id: &str, bps: f64) -> anyhow::Result<()> {
-    anyhow::ensure!(bps.is_finite() && (0.0..5_000.0).contains(&bps), "feed '{id}': half_spread_bps must be in [0, 5000)");
+    anyhow::ensure!(
+        bps.is_finite() && (0.0..5_000.0).contains(&bps),
+        "feed '{id}': half_spread_bps must be in [0, 5000)"
+    );
     Ok(())
 }
 

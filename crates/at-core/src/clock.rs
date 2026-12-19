@@ -29,7 +29,9 @@ pub struct SimClock {
 
 impl SimClock {
     pub fn new(start: Timestamp) -> Self {
-        SimClock { now: Mutex::new(start) }
+        SimClock {
+            now: Mutex::new(start),
+        }
     }
 
     pub fn set(&self, t: Timestamp) {

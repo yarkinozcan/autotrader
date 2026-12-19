@@ -19,7 +19,11 @@ pub struct RssSource {
 impl RssSource {
     /// Build from config. Fails if the URL is empty.
     pub fn new(cfg: &RssConfig, rt: &IngestRuntime) -> anyhow::Result<Self> {
-        anyhow::ensure!(!cfg.url.trim().is_empty(), "rss source '{}': url is empty", cfg.id);
+        anyhow::ensure!(
+            !cfg.url.trim().is_empty(),
+            "rss source '{}': url is empty",
+            cfg.id
+        );
         Ok(RssSource {
             core: SourceCore::new(&cfg.id, cfg.source_kind, cfg.poll_secs, rt),
             url: cfg.url.clone(),
@@ -34,10 +38,22 @@ pub(crate) fn entries_to_candidates(feed: &feed_rs::model::Feed, adapter: &str) 
         .iter()
         .map(|e| {
             let summary = e.summary.as_ref().map(|t| t.content.as_str()).unwrap_or("");
-            let content = e.content.as_ref().and_then(|c| c.body.as_deref()).unwrap_or("");
-            let body = if content.len() > summary.len() { content } else { summary };
+            let content = e
+                .content
+                .as_ref()
+                .and_then(|c| c.body.as_deref())
+                .unwrap_or("");
+            let body = if content.len() > summary.len() {
+                content
+            } else {
+                summary
+            };
             let url = e.links.first().map(|l| l.href.clone());
-            let key = if !e.id.trim().is_empty() { e.id.clone() } else { url.clone().unwrap_or_default() };
+            let key = if !e.id.trim().is_empty() {
+                e.id.clone()
+            } else {
+                url.clone().unwrap_or_default()
+            };
             let mut metadata = meta(adapter);
             let cats: Vec<&str> = e.categories.iter().map(|c| c.term.as_str()).collect();
             if !cats.is_empty() {
@@ -45,12 +61,19 @@ pub(crate) fn entries_to_candidates(feed: &feed_rs::model::Feed, adapter: &str) 
             }
             Candidate {
                 key,
-                title: e.title.as_ref().map(|t| t.content.clone()).unwrap_or_default(),
+                title: e
+                    .title
+                    .as_ref()
+                    .map(|t| t.content.clone())
+                    .unwrap_or_default(),
                 body: body.to_string(),
                 url,
                 published_at: e.published.as_ref().or(e.updated.as_ref()).and_then(|z| {
                     let ts = z.timestamp();
-                    chrono::DateTime::from_timestamp(ts.as_second(), u32::try_from(ts.subsec_nanosecond()).unwrap_or(0))
+                    chrono::DateTime::from_timestamp(
+                        ts.as_second(),
+                        u32::try_from(ts.subsec_nanosecond()).unwrap_or(0),
+                    )
                 }),
                 author: e.authors.iter().find_map(|a| a.name.clone()),
                 lang: None,

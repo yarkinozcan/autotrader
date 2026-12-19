@@ -9,7 +9,12 @@ use common::*;
 use tokio::sync::watch;
 
 /// Start the live loop on `h` and return (shutdown sender, join handle).
-fn start(h: &Harness) -> (watch::Sender<bool>, tokio::task::JoinHandle<anyhow::Result<()>>) {
+fn start(
+    h: &Harness,
+) -> (
+    watch::Sender<bool>,
+    tokio::task::JoinHandle<anyhow::Result<()>>,
+) {
     let (tx, rx) = watch::channel(false);
     let p = h.pipeline.clone();
     (tx, tokio::spawn(p.run(rx)))
@@ -17,7 +22,11 @@ fn start(h: &Harness) -> (watch::Sender<bool>, tokio::task::JoinHandle<anyhow::R
 
 async fn stop(tx: watch::Sender<bool>, handle: tokio::task::JoinHandle<anyhow::Result<()>>) {
     tx.send(true).unwrap();
-    tokio::time::timeout(Duration::from_secs(30), handle).await.expect("shutdown timed out").unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(30), handle)
+        .await
+        .expect("shutdown timed out")
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test(start_paused = true)]
@@ -29,12 +38,24 @@ async fn live_loop_processes_items_and_housekeeps() {
     stop(tx, handle).await;
 
     let kinds = h.kinds();
-    for k in ["raw_item", "event_update", "signal", "risk_decision", "order", "fill", "snapshot"] {
+    for k in [
+        "raw_item",
+        "event_update",
+        "signal",
+        "risk_decision",
+        "order",
+        "fill",
+        "snapshot",
+    ] {
         assert!(kinds.iter().any(|x| x == k), "missing {k} in {kinds:?}");
     }
     assert!(h.exec.on_tick_calls.load(Ordering::SeqCst) >= 3);
     let msgs: Vec<String> = h.alerts().into_iter().map(|a| a.message).collect();
-    assert!(msgs.iter().any(|m| m.starts_with("pipeline started: 1 source(s), 0 feed(s)")), "{msgs:?}");
+    assert!(
+        msgs.iter()
+            .any(|m| m.starts_with("pipeline started: 1 source(s), 0 feed(s)")),
+        "{msgs:?}"
+    );
     assert!(msgs.iter().any(|m| m == "pipeline stopped"));
     h.journal.verify_chain().unwrap();
 }
@@ -56,23 +77,52 @@ async fn failing_and_panicking_sources_are_restarted_with_backoff_and_alert() {
     tokio::time::sleep(Duration::from_secs(20)).await;
     stop(tx, handle).await;
 
-    let restarts = h.pipeline.metrics().counter_value("at_task_restarts_total", &[("task", "source:stub")]);
+    let restarts = h
+        .pipeline
+        .metrics()
+        .counter_value("at_task_restarts_total", &[("task", "source:stub")]);
     assert_eq!(restarts, 4);
-    assert!(h.fills_count() >= 1, "item processed once the source recovered");
+    assert!(
+        h.fills_count() >= 1,
+        "item processed once the source recovered"
+    );
     let alerts = h.alerts();
-    let sup: Vec<_> = alerts.iter().filter(|a| a.source == "platform.supervisor").collect();
-    assert_eq!(sup.len(), 1, "rate limited to one alert in the window: {sup:#?}");
-    assert!(sup[0].message.contains("source:stub failed 2 times in a row"), "{}", sup[0].message);
+    let sup: Vec<_> = alerts
+        .iter()
+        .filter(|a| a.source == "platform.supervisor")
+        .collect();
+    assert_eq!(
+        sup.len(),
+        1,
+        "rate limited to one alert in the window: {sup:#?}"
+    );
+    assert!(
+        sup[0]
+            .message
+            .contains("source:stub failed 2 times in a row"),
+        "{}",
+        sup[0].message
+    );
 }
 
 #[tokio::test(start_paused = true)]
 async fn failing_feed_is_restarted_and_recovers() {
     let clock = Arc::new(SimClock::new(at_core::testkit::t0()));
-    let feed = Arc::new(StubFeed { clock, start: at_core::testkit::t0(), prices: vec![111.0], fail: true.into() });
+    let feed = Arc::new(StubFeed {
+        clock,
+        start: at_core::testkit::t0(),
+        prices: vec![111.0],
+        fail: true.into(),
+    });
     let h = harness_with(|c| c.alert_after_failures = 100, vec![feed.clone()]);
     let (tx, handle) = start(&h);
     tokio::time::sleep(Duration::from_secs(5)).await;
-    assert!(h.pipeline.metrics().counter_value("at_task_restarts_total", &[("task", "feed:stubfeed")]) >= 2);
+    assert!(
+        h.pipeline
+            .metrics()
+            .counter_value("at_task_restarts_total", &[("task", "feed:stubfeed")])
+            >= 2
+    );
     feed.fail.store(false, Ordering::SeqCst);
     tokio::time::sleep(Duration::from_secs(10)).await;
     assert_eq!(h.md.quote("BTCTRY").unwrap().last, 111.0);
@@ -85,11 +135,18 @@ async fn reconcile_runs_on_its_interval_and_mismatch_goes_reduce_only() {
     h.exec.reconcile_ok.store(false, Ordering::SeqCst);
     let (tx, handle) = start(&h);
     tokio::time::sleep(Duration::from_secs(5)).await;
-    assert_eq!(h.risk.mode(), TradingMode::Normal, "first reconcile is one interval after start");
+    assert_eq!(
+        h.risk.mode(),
+        TradingMode::Normal,
+        "first reconcile is one interval after start"
+    );
     tokio::time::sleep(Duration::from_secs(10)).await;
     assert_eq!(h.risk.mode(), TradingMode::ReduceOnly);
     stop(tx, handle).await;
-    assert!(h.alerts().iter().any(|a| a.source == "platform.reconcile" && a.severity == Severity::Critical));
+    assert!(h
+        .alerts()
+        .iter()
+        .any(|a| a.source == "platform.reconcile" && a.severity == Severity::Critical));
 }
 
 #[tokio::test(start_paused = true)]

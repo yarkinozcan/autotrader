@@ -56,7 +56,11 @@ enum ContentBlock {
 }
 
 fn valid_tool_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -98,7 +102,11 @@ impl AnthropicClient {
         })
     }
 
-    pub(crate) fn parse_response(&self, body: &str, req: &LlmRequest) -> anyhow::Result<LlmResponse> {
+    pub(crate) fn parse_response(
+        &self,
+        body: &str,
+        req: &LlmRequest,
+    ) -> anyhow::Result<LlmResponse> {
         let parsed: ApiResponse = serde_json::from_str(body)
             .map_err(|e| anyhow::anyhow!("anthropic: unparseable response: {e}"))?;
         if let Some(reason) = parsed.stop_reason.as_deref() {
@@ -116,10 +124,15 @@ impl AnthropicClient {
         match input {
             Some(json) if json.is_object() => Ok(LlmResponse {
                 json,
-                model: parsed.model.unwrap_or_else(|| self.model_for(req.tier).to_string()),
+                model: parsed
+                    .model
+                    .unwrap_or_else(|| self.model_for(req.tier).to_string()),
             }),
             Some(_) => anyhow::bail!("anthropic: tool_use input is not an object"),
-            None => anyhow::bail!("anthropic: response has no tool_use block for {}", req.schema_name),
+            None => anyhow::bail!(
+                "anthropic: response has no tool_use block for {}",
+                req.schema_name
+            ),
         }
     }
 }
@@ -135,9 +148,16 @@ impl LlmClient for AnthropicClient {
             ("anthropic-version".to_string(), self.version.clone()),
             ("content-type".to_string(), "application/json".to_string()),
         ];
-        let resp = self.http.post_json(&self.endpoint, &headers, &self.build_body(&req)).await?;
+        let resp = self
+            .http
+            .post_json(&self.endpoint, &headers, &self.build_body(&req))
+            .await?;
         if !resp.is_success() {
-            anyhow::bail!("anthropic: HTTP {}: {}", resp.status, truncate(&resp.body, 300));
+            anyhow::bail!(
+                "anthropic: HTTP {}: {}",
+                resp.status,
+                truncate(&resp.body, 300)
+            );
         }
         self.parse_response(&resp.body, &req)
     }
@@ -186,7 +206,13 @@ mod tests {
         let sent = http.requests();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].url, URL);
-        let h = |k: &str| sent[0].headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        let h = |k: &str| {
+            sent[0]
+                .headers
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+        };
         assert_eq!(h("x-api-key").as_deref(), Some("sk-test-secret"));
         assert_eq!(h("anthropic-version").as_deref(), Some("2023-06-01"));
         assert_eq!(h("content-type").as_deref(), Some("application/json"));
@@ -194,26 +220,48 @@ mod tests {
         assert_eq!(body["model"], "claude-sonnet-5-5");
         assert_eq!(body["max_tokens"], 500);
         assert_eq!(body["system"], "sys");
-        assert_eq!(body["messages"], json!([{"role": "user", "content": "usr"}]));
+        assert_eq!(
+            body["messages"],
+            json!([{"role": "user", "content": "usr"}])
+        );
         assert_eq!(body["tools"][0]["name"], "triage_result");
         assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
-        assert_eq!(body["tool_choice"], json!({"type": "tool", "name": "triage_result"}));
+        assert_eq!(
+            body["tool_choice"],
+            json!({"type": "tool", "name": "triage_result"})
+        );
     }
 
     #[tokio::test]
     async fn fast_tier_uses_fast_model() {
         let http = Arc::new(CannedHttp::new());
-        http.push(URL, HttpResponse::ok(json!({"content": [{"type": "tool_use", "name": "triage_result", "input": {}}]}).to_string()));
+        http.push(
+            URL,
+            HttpResponse::ok(
+                json!({"content": [{"type": "tool_use", "name": "triage_result", "input": {}}]})
+                    .to_string(),
+            ),
+        );
         let mut r = req();
         r.tier = LlmTier::Fast;
         let out = client(http.clone()).complete_json(r).await.unwrap();
-        assert_eq!(http.requests()[0].body.as_ref().unwrap()["model"], "claude-haiku-5-5");
+        assert_eq!(
+            http.requests()[0].body.as_ref().unwrap()["model"],
+            "claude-haiku-5-5"
+        );
         assert_eq!(out.model, "claude-haiku-5-5");
     }
 
     async fn run_with(status: u16, body: &str) -> anyhow::Result<LlmResponse> {
         let http = Arc::new(CannedHttp::new());
-        http.push(URL, HttpResponse { status, body: body.into(), headers: Default::default() });
+        http.push(
+            URL,
+            HttpResponse {
+                status,
+                body: body.into(),
+                headers: Default::default(),
+            },
+        );
         client(http).complete_json(req()).await
     }
 
@@ -224,14 +272,22 @@ mod tests {
         let e = run_with(200, "not json").await.unwrap_err().to_string();
         assert!(e.contains("unparseable"), "{e}");
         let trunc = json!({"stop_reason": "max_tokens", "content": [{"type": "tool_use", "name": "triage_result", "input": {"x": 1}}]});
-        let e = run_with(200, &trunc.to_string()).await.unwrap_err().to_string();
+        let e = run_with(200, &trunc.to_string())
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("max_tokens"), "{e}");
         let text_only = json!({"content": [{"type": "text", "text": "{\"x\":1}"}]});
-        let e = run_with(200, &text_only.to_string()).await.unwrap_err().to_string();
+        let e = run_with(200, &text_only.to_string())
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("no tool_use"), "{e}");
-        let wrong = json!({"content": [{"type": "tool_use", "name": "other_tool", "input": {"x": 1}}]});
+        let wrong =
+            json!({"content": [{"type": "tool_use", "name": "other_tool", "input": {"x": 1}}]});
         assert!(run_with(200, &wrong.to_string()).await.is_err());
-        let not_obj = json!({"content": [{"type": "tool_use", "name": "triage_result", "input": [1]}]});
+        let not_obj =
+            json!({"content": [{"type": "tool_use", "name": "triage_result", "input": [1]}]});
         assert!(run_with(200, &not_obj.to_string()).await.is_err());
     }
 

@@ -151,13 +151,17 @@ impl ExposureGraph {
     /// universe and is unique; other nodes carry no symbol; edges reference existing nodes, have
     /// sign ±1 and weight in (0, 1], no self-loops or duplicates, and never leave an asset node.
     pub fn from_toml_str(src: &str, universe: &AssetUniverse) -> anyhow::Result<Self> {
-        let raw: RawGraph = toml::from_str(src).map_err(|e| anyhow::anyhow!("graph parse error: {e}"))?;
+        let raw: RawGraph =
+            toml::from_str(src).map_err(|e| anyhow::anyhow!("graph parse error: {e}"))?;
         let id_re = Regex::new(r"^[a-z][a-z0-9_]{0,63}$")?;
         let mut nodes = BTreeMap::new();
         let mut symbols = BTreeSet::new();
         for n in raw.nodes {
             if !id_re.is_match(&n.id) {
-                anyhow::bail!("graph: invalid node id {:?} (snake_case, <= 64 chars)", n.id);
+                anyhow::bail!(
+                    "graph: invalid node id {:?} (snake_case, <= 64 chars)",
+                    n.id
+                );
             }
             match (n.kind, &n.symbol) {
                 (NodeKind::Asset, Some(sym)) => {
@@ -168,8 +172,12 @@ impl ExposureGraph {
                         anyhow::bail!("graph: symbol {sym} used by more than one asset node");
                     }
                 }
-                (NodeKind::Asset, None) => anyhow::bail!("graph: asset node {} has no symbol", n.id),
-                (_, Some(_)) => anyhow::bail!("graph: non-asset node {} must not carry a symbol", n.id),
+                (NodeKind::Asset, None) => {
+                    anyhow::bail!("graph: asset node {} has no symbol", n.id)
+                }
+                (_, Some(_)) => {
+                    anyhow::bail!("graph: non-asset node {} must not carry a symbol", n.id)
+                }
                 (_, None) => {}
             }
             if nodes.insert(n.id.clone(), n.clone()).is_some() {
@@ -182,7 +190,11 @@ impl ExposureGraph {
         for e in raw.edges {
             let from = match (nodes.get(&e.from), nodes.get(&e.to)) {
                 (Some(f), Some(_)) => f,
-                _ => anyhow::bail!("graph: edge {} -> {} references an unknown node", e.from, e.to),
+                _ => anyhow::bail!(
+                    "graph: edge {} -> {} references an unknown node",
+                    e.from,
+                    e.to
+                ),
             };
             if from.kind == NodeKind::Asset {
                 anyhow::bail!("graph: edge {} -> {} leaves an asset node", e.from, e.to);
@@ -191,10 +203,20 @@ impl ExposureGraph {
                 anyhow::bail!("graph: self-loop on {}", e.from);
             }
             if e.sign != 1 && e.sign != -1 {
-                anyhow::bail!("graph: edge {} -> {} has sign {} (must be 1 or -1)", e.from, e.to, e.sign);
+                anyhow::bail!(
+                    "graph: edge {} -> {} has sign {} (must be 1 or -1)",
+                    e.from,
+                    e.to,
+                    e.sign
+                );
             }
             if !e.weight.is_finite() || e.weight <= 0.0 || e.weight > 1.0 {
-                anyhow::bail!("graph: edge {} -> {} weight {} outside (0, 1]", e.from, e.to, e.weight);
+                anyhow::bail!(
+                    "graph: edge {} -> {} weight {} outside (0, 1]",
+                    e.from,
+                    e.to,
+                    e.weight
+                );
             }
             if !seen.insert((e.from.clone(), e.to.clone())) {
                 anyhow::bail!("graph: duplicate edge {} -> {}", e.from, e.to);
@@ -202,7 +224,11 @@ impl ExposureGraph {
             out.entry(e.from.clone()).or_default().push(e);
             edge_count += 1;
         }
-        Ok(ExposureGraph { nodes, out, edge_count })
+        Ok(ExposureGraph {
+            nodes,
+            out,
+            edge_count,
+        })
     }
 
     /// Number of nodes.
@@ -237,21 +263,35 @@ impl ExposureGraph {
     pub fn propagate(&self, seeds: &[Seed], max_depth: usize, decay: f64) -> Vec<Propagation> {
         let mut hits: BTreeMap<String, Vec<PathHit>> = BTreeMap::new();
         for seed in seeds {
-            let Some(node) = self.nodes.get(&seed.node_id) else { continue };
+            let Some(node) = self.nodes.get(&seed.node_id) else {
+                continue;
+            };
             if node.kind == NodeKind::Asset || !seed.strength.is_finite() {
                 continue;
             }
             let strength = seed.strength.clamp(0.0, 1.0);
             let label = format!("{}[{} {:.2}]", node.id, seed.direction.as_str(), strength);
             let mut on_path = vec![node.id.as_str()];
-            self.walk(&node.id, &mut on_path, &label, strength * seed.direction.sign(), 1, max_depth, decay, &mut hits);
+            self.walk(
+                &node.id,
+                &mut on_path,
+                &label,
+                strength * seed.direction.sign(),
+                1,
+                max_depth,
+                decay,
+                &mut hits,
+            );
         }
         let mut result: Vec<Propagation> = hits
             .into_iter()
             .map(|(symbol, mut h)| {
                 let total: f64 = h.iter().map(|x| x.contribution).sum();
                 h.sort_by(|a, b| {
-                    b.contribution.abs().total_cmp(&a.contribution.abs()).then_with(|| a.text.cmp(&b.text))
+                    b.contribution
+                        .abs()
+                        .total_cmp(&a.contribution.abs())
+                        .then_with(|| a.text.cmp(&b.text))
                 });
                 Propagation {
                     symbol,
@@ -260,7 +300,12 @@ impl ExposureGraph {
                 }
             })
             .collect();
-        result.sort_by(|a, b| b.impact.abs().total_cmp(&a.impact.abs()).then_with(|| a.symbol.cmp(&b.symbol)));
+        result.sort_by(|a, b| {
+            b.impact
+                .abs()
+                .total_cmp(&a.impact.abs())
+                .then_with(|| a.symbol.cmp(&b.symbol))
+        });
         result
     }
 
@@ -276,12 +321,16 @@ impl ExposureGraph {
         decay: f64,
         hits: &mut BTreeMap<String, Vec<PathHit>>,
     ) {
-        let Some(edges) = self.out.get(node) else { return };
+        let Some(edges) = self.out.get(node) else {
+            return;
+        };
         for e in edges {
             if on_path.contains(&e.to.as_str()) {
                 continue;
             }
-            let Some(target) = self.nodes.get(&e.to) else { continue };
+            let Some(target) = self.nodes.get(&e.to) else {
+                continue;
+            };
             let edge_val = f64::from(e.sign) * e.weight;
             let acc_next = acc * edge_val;
             if let (NodeKind::Asset, Some(symbol)) = (target.kind, target.symbol.as_ref()) {
@@ -293,7 +342,16 @@ impl ExposureGraph {
             } else if hops < max_depth {
                 let next_text = format!("{text} -({edge_val:+.2})-> {}", e.to);
                 on_path.push(e.to.as_str());
-                self.walk(&e.to, on_path, &next_text, acc_next, hops + 1, max_depth, decay, hits);
+                self.walk(
+                    &e.to,
+                    on_path,
+                    &next_text,
+                    acc_next,
+                    hops + 1,
+                    max_depth,
+                    decay,
+                    hits,
+                );
                 on_path.pop();
             }
         }
@@ -351,7 +409,11 @@ weight = 0.5
     }
 
     fn seed(id: &str, d: Move, s: f64) -> Seed {
-        Seed { node_id: id.into(), direction: d, strength: s }
+        Seed {
+            node_id: id.into(),
+            direction: d,
+            strength: s,
+        }
     }
 
     #[test]
@@ -363,7 +425,11 @@ weight = 0.5
         // two-hop path: (-0.5)(-0.8) * 0.6 = 0.24; direct: 0.1 => 0.34
         assert!((btc.impact - 0.34).abs() < 1e-12, "{}", btc.impact);
         assert_eq!(btc.paths.len(), 2);
-        assert!(btc.paths[0].starts_with("a[up 1.00] -(-0.50)-> b -(-0.80)-> BTCTRY"), "{:?}", btc.paths);
+        assert!(
+            btc.paths[0].starts_with("a[up 1.00] -(-0.50)-> b -(-0.80)-> BTCTRY"),
+            "{:?}",
+            btc.paths
+        );
         let gold = r.iter().find(|p| p.symbol == "XAUTRY_G").unwrap();
         assert!((gold.impact - 0.5).abs() < 1e-12);
         // sorted by |impact|
@@ -389,26 +455,35 @@ weight = 0.5
 
     #[test]
     fn cycles_terminate() {
-        let src = format!(
-            "{TINY}\n[[edges]]\nfrom = \"b\"\nto = \"a\"\nsign = 1\nweight = 0.9\n"
-        );
+        let src = format!("{TINY}\n[[edges]]\nfrom = \"b\"\nto = \"a\"\nsign = 1\nweight = 0.9\n");
         let g = ExposureGraph::from_toml_str(&src, &sample_universe()).unwrap();
         let r = g.propagate(&[seed("a", Move::Up, 1.0)], 5, 0.6);
         let btc = r.iter().find(|p| p.symbol == "BTCTRY").unwrap();
-        assert!((btc.impact - 0.34).abs() < 1e-12, "cycle must not add paths: {}", btc.impact);
+        assert!(
+            (btc.impact - 0.34).abs() < 1e-12,
+            "cycle must not add paths: {}",
+            btc.impact
+        );
     }
 
     #[test]
     fn impact_is_clamped_and_unknown_seeds_ignored() {
         let g = tiny();
         let r = g.propagate(
-            &[seed("a", Move::Up, 1.0), seed("a", Move::Up, 1.0), seed("nope", Move::Up, 1.0), seed("asset_btc", Move::Up, 1.0)],
+            &[
+                seed("a", Move::Up, 1.0),
+                seed("a", Move::Up, 1.0),
+                seed("nope", Move::Up, 1.0),
+                seed("asset_btc", Move::Up, 1.0),
+            ],
             3,
             0.6,
         );
         let gold = r.iter().find(|p| p.symbol == "XAUTRY_G").unwrap();
         assert_eq!(gold.impact, 1.0);
-        assert!(r.iter().all(|p| p.symbol == "BTCTRY" || p.symbol == "XAUTRY_G"));
+        assert!(r
+            .iter()
+            .all(|p| p.symbol == "BTCTRY" || p.symbol == "XAUTRY_G"));
     }
 
     #[test]
@@ -427,7 +502,9 @@ weight = 0.5
     }
 
     fn expect_err(src: &str, needle: &str) {
-        let err = ExposureGraph::from_toml_str(src, &sample_universe()).unwrap_err().to_string();
+        let err = ExposureGraph::from_toml_str(src, &sample_universe())
+            .unwrap_err()
+            .to_string();
         assert!(err.contains(needle), "expected {needle:?} in {err:?}");
     }
 
@@ -436,16 +513,36 @@ weight = 0.5
         expect_err(&TINY.replace("to = \"b\"", "to = \"zzz\""), "unknown node");
         expect_err(&TINY.replace("weight = 0.8", "weight = 1.5"), "weight");
         expect_err(&TINY.replace("weight = 0.8", "weight = 0.0"), "weight");
-        expect_err(&TINY.replace("sign = -1\nweight = 0.8", "sign = 2\nweight = 0.8"), "sign");
+        expect_err(
+            &TINY.replace("sign = -1\nweight = 0.8", "sign = 2\nweight = 0.8"),
+            "sign",
+        );
         expect_err(&TINY.replace("BTCTRY", "DOGETRY"), "unknown symbol");
         expect_err(&TINY.replace("XAUTRY_G", "BTCTRY"), "more than one");
         expect_err(&TINY.replace("symbol = \"BTCTRY\"\n", ""), "no symbol");
         expect_err(&TINY.replace("id = \"b\"", "id = \"a\""), "duplicate node");
-        expect_err(&TINY.replace("id = \"b\"", "id = \"Bad Id\""), "invalid node id");
-        expect_err(&format!("{TINY}\n[[edges]]\nfrom = \"asset_btc\"\nto = \"a\"\nsign = 1\nweight = 0.5\n"), "leaves an asset");
-        expect_err(&format!("{TINY}\n[[edges]]\nfrom = \"a\"\nto = \"b\"\nsign = 1\nweight = 0.5\n"), "duplicate edge");
-        expect_err(&format!("{TINY}\n[[edges]]\nfrom = \"a\"\nto = \"a\"\nsign = 1\nweight = 0.5\n"), "self-loop");
-        expect_err(&TINY.replace("kind = \"macro\"", "kind = \"macro\"\nsymbol = \"BTCTRY\""), "must not carry");
+        expect_err(
+            &TINY.replace("id = \"b\"", "id = \"Bad Id\""),
+            "invalid node id",
+        );
+        expect_err(
+            &format!(
+                "{TINY}\n[[edges]]\nfrom = \"asset_btc\"\nto = \"a\"\nsign = 1\nweight = 0.5\n"
+            ),
+            "leaves an asset",
+        );
+        expect_err(
+            &format!("{TINY}\n[[edges]]\nfrom = \"a\"\nto = \"b\"\nsign = 1\nweight = 0.5\n"),
+            "duplicate edge",
+        );
+        expect_err(
+            &format!("{TINY}\n[[edges]]\nfrom = \"a\"\nto = \"a\"\nsign = 1\nweight = 0.5\n"),
+            "self-loop",
+        );
+        expect_err(
+            &TINY.replace("kind = \"macro\"", "kind = \"macro\"\nsymbol = \"BTCTRY\""),
+            "must not carry",
+        );
         expect_err("nodes = 3", "parse error");
     }
 

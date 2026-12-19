@@ -129,7 +129,11 @@ struct SeenSet {
 
 impl SeenSet {
     fn new(cap: usize) -> Self {
-        SeenSet { set: HashSet::new(), order: VecDeque::new(), cap }
+        SeenSet {
+            set: HashSet::new(),
+            order: VecDeque::new(),
+            cap,
+        }
     }
     /// True if `id` was not present.
     fn insert(&mut self, id: Id) -> bool {
@@ -208,8 +212,13 @@ impl Pipeline {
             market_data: parts.market_data,
             clock: parts.clock,
             journal: parts.journal,
-            limiter: AlertRateLimiter::new(ChronoDuration::seconds(cfg.alert_rate_limit_secs as i64)),
-            dispatcher: AlertDispatcher::new(notifiers, Duration::from_secs(cfg.notify_timeout_secs)),
+            limiter: AlertRateLimiter::new(ChronoDuration::seconds(
+                cfg.alert_rate_limit_secs as i64,
+            )),
+            dispatcher: AlertDispatcher::new(
+                notifiers,
+                Duration::from_secs(cfg.notify_timeout_secs),
+            ),
             cfg,
             kill,
             metrics,
@@ -258,7 +267,10 @@ impl Pipeline {
     }
     /// Portfolio snapshot taken by the most recent housekeeping pass.
     pub fn latest_snapshot(&self) -> Option<PortfolioSnapshot> {
-        self.state.lock().ok().and_then(|s| s.latest_snapshot.clone())
+        self.state
+            .lock()
+            .ok()
+            .and_then(|s| s.latest_snapshot.clone())
     }
 
     /// Liveness: healthy while the last tick (or start-up, before the first tick) is younger than
@@ -286,7 +298,14 @@ impl Pipeline {
 
     /// Journal, count and dispatch an alert. With `key`, repeats within the rate-limit window are
     /// suppressed (and counted into the next emitted alert).
-    pub async fn raise(&self, severity: Severity, source: &str, message: impl Into<String>, related: Vec<Id>, key: Option<&str>) {
+    pub async fn raise(
+        &self,
+        severity: Severity,
+        source: &str,
+        message: impl Into<String>,
+        related: Vec<Id>,
+        key: Option<&str>,
+    ) {
         let mut message = message.into();
         if let Some(k) = key {
             match self.limiter.admit(k, self.clock.now()) {
@@ -316,7 +335,10 @@ impl Pipeline {
     }
 
     async fn emit_alert(&self, alert: Alert) {
-        self.metrics.inc("at_alerts_total", &[("severity", severity_label(alert.severity))]);
+        self.metrics.inc(
+            "at_alerts_total",
+            &[("severity", severity_label(alert.severity))],
+        );
         if let Err(e) = self.journal.append(&PipelineMessage::Alert(alert.clone())) {
             // Do not recurse into `journal()`: that would alert about the alert.
             self.metrics.inc("at_journal_failures_total", &[]);
@@ -326,7 +348,13 @@ impl Pipeline {
     }
 
     /// Journal an informational audit record without notifying anyone.
-    async fn record_note(&self, severity: Severity, source: &str, message: String, related: Vec<Id>) {
+    async fn record_note(
+        &self,
+        severity: Severity,
+        source: &str,
+        message: String,
+        related: Vec<Id>,
+    ) {
         let mut alert = Alert::new(self.clock.now(), severity, source, message);
         alert.related_ids = related;
         if let Err(e) = self.journal.append(&PipelineMessage::Alert(alert)) {
@@ -342,7 +370,8 @@ impl Pipeline {
         match self.journal.append(msg) {
             Ok(_) => {
                 self.journal_failures.store(0, Ordering::SeqCst);
-                self.metrics.inc("at_journal_entries_total", &[("kind", msg.kind())]);
+                self.metrics
+                    .inc("at_journal_entries_total", &[("kind", msg.kind())]);
                 true
             }
             Err(e) => {
@@ -358,7 +387,8 @@ impl Pipeline {
                 )
                 .await;
                 if n >= JOURNAL_FAILURE_LIMIT {
-                    self.halt("journal unavailable: audit trail cannot be written").await;
+                    self.halt("journal unavailable: audit trail cannot be written")
+                        .await;
                 }
                 false
             }
@@ -369,12 +399,26 @@ impl Pipeline {
 
     /// `kind` ("error" / "panic" / "timeout") is part of the rate-limit key so that a panic is
     /// never hidden behind an earlier, milder alert for the same stage.
-    async fn stage_failed(&self, stage: &str, related: &[Id], detail: String, severity: Severity, kind: &str) {
+    async fn stage_failed(
+        &self,
+        stage: &str,
+        related: &[Id],
+        detail: String,
+        severity: Severity,
+        kind: &str,
+    ) {
         self.stage_errors.fetch_add(1, Ordering::SeqCst);
-        self.metrics.inc("at_stage_errors_total", &[("stage", stage)]);
+        self.metrics
+            .inc("at_stage_errors_total", &[("stage", stage)]);
         tracing::warn!(stage, error = %detail, "stage failed; continuing");
-        self.raise(severity, &format!("platform.{stage}"), format!("{stage} failed: {detail}"), related.to_vec(), Some(&format!("stage:{stage}:{kind}")))
-            .await;
+        self.raise(
+            severity,
+            &format!("platform.{stage}"),
+            format!("{stage} failed: {detail}"),
+            related.to_vec(),
+            Some(&format!("stage:{stage}:{kind}")),
+        )
+        .await;
     }
 
     /// Run an async stage call with panic and timeout isolation. `None` means it failed and an
@@ -387,15 +431,30 @@ impl Pipeline {
         match tokio::time::timeout(limit, AssertUnwindSafe(fut).catch_unwind()).await {
             Ok(Ok(Ok(v))) => Some(v),
             Ok(Ok(Err(e))) => {
-                self.stage_failed(stage, related, format!("{e:#}"), Severity::Warning, "error").await;
+                self.stage_failed(stage, related, format!("{e:#}"), Severity::Warning, "error")
+                    .await;
                 None
             }
             Ok(Err(p)) => {
-                self.stage_failed(stage, related, format!("panic: {}", panic_message(p)), Severity::Critical, "panic").await;
+                self.stage_failed(
+                    stage,
+                    related,
+                    format!("panic: {}", panic_message(p)),
+                    Severity::Critical,
+                    "panic",
+                )
+                .await;
                 None
             }
             Err(_) => {
-                self.stage_failed(stage, related, format!("timed out after {}s", limit.as_secs()), Severity::Warning, "timeout").await;
+                self.stage_failed(
+                    stage,
+                    related,
+                    format!("timed out after {}s", limit.as_secs()),
+                    Severity::Warning,
+                    "timeout",
+                )
+                .await;
                 None
             }
         }
@@ -406,21 +465,34 @@ impl Pipeline {
         match std::panic::catch_unwind(AssertUnwindSafe(f)) {
             Ok(v) => Some(v),
             Err(p) => {
-                self.stage_failed(stage, related, format!("panic: {}", panic_message(p)), Severity::Critical, "panic").await;
+                self.stage_failed(
+                    stage,
+                    related,
+                    format!("panic: {}", panic_message(p)),
+                    Severity::Critical,
+                    "panic",
+                )
+                .await;
                 None
             }
         }
     }
 
     fn observe_latency(&self, stage: &str, since: Timestamp) {
-        let secs = (self.clock.now() - since).num_microseconds().unwrap_or(0).max(0) as f64 / 1e6;
-        self.metrics.observe("at_stage_latency_seconds", &[("stage", stage)], secs);
+        let secs = (self.clock.now() - since)
+            .num_microseconds()
+            .unwrap_or(0)
+            .max(0) as f64
+            / 1e6;
+        self.metrics
+            .observe("at_stage_latency_seconds", &[("stage", stage)], secs);
     }
 
     fn set_risk_mode(&self, mode: TradingMode, reason: &str) {
         let risk = self.risk.clone();
         let reason = reason.to_string();
-        if let Err(p) = std::panic::catch_unwind(AssertUnwindSafe(|| risk.set_mode(mode, &reason))) {
+        if let Err(p) = std::panic::catch_unwind(AssertUnwindSafe(|| risk.set_mode(mode, &reason)))
+        {
             tracing::error!(panic = %panic_message(p), "risk.set_mode panicked");
         }
     }
@@ -439,9 +511,20 @@ impl Pipeline {
     pub async fn refresh_kill_switch(&self) {
         if let Some(reason) = self.kill.take_announcement() {
             self.set_risk_mode(TradingMode::Halted, &format!("kill switch: {reason}"));
-            self.raise(Severity::Critical, "platform.kill_switch", format!("kill switch active: {reason}"), vec![], None).await;
+            self.raise(
+                Severity::Critical,
+                "platform.kill_switch",
+                format!("kill switch active: {reason}"),
+                vec![],
+                None,
+            )
+            .await;
         }
-        self.metrics.set_gauge("at_kill_switch_active", &[], if self.kill.is_active() { 1.0 } else { 0.0 });
+        self.metrics.set_gauge(
+            "at_kill_switch_active",
+            &[],
+            if self.kill.is_active() { 1.0 } else { 0.0 },
+        );
     }
 
     // ----- tick ------------------------------------------------------------------------
@@ -455,7 +538,10 @@ impl Pipeline {
         self.refresh_kill_switch().await;
         st.feed_updates = self.poll_feeds().await;
         for source in &self.sources {
-            let items = self.guard(&format!("source:{}", source.id()), &[], source.poll()).await.unwrap_or_default();
+            let items = self
+                .guard(&format!("source:{}", source.id()), &[], source.poll())
+                .await
+                .unwrap_or_default();
             for item in items {
                 self.ingest(item, &mut st).await;
             }
@@ -472,13 +558,24 @@ impl Pipeline {
         if let Ok(mut s) = self.state.lock() {
             s.last_tick_at = Some(now);
         }
-        self.metrics.set_gauge("at_last_tick_timestamp_seconds", &[], now.timestamp() as f64);
+        self.metrics.set_gauge(
+            "at_last_tick_timestamp_seconds",
+            &[],
+            now.timestamp() as f64,
+        );
     }
 
     async fn poll_feeds(&self) -> usize {
         let mut n = 0;
         for feed in &self.feeds {
-            if let Some(c) = self.guard(&format!("feed:{}", feed.id()), &[], feed.poll(&self.market_data)).await {
+            if let Some(c) = self
+                .guard(
+                    &format!("feed:{}", feed.id()),
+                    &[],
+                    feed.poll(&self.market_data),
+                )
+                .await
+            {
                 n += c;
                 self.metrics.add("at_feed_updates_total", &[], c as u64);
             }
@@ -516,22 +613,33 @@ impl Pipeline {
         let item_id = item.id;
         let received_at = item.received_at;
         // No audit record, no processing.
-        if !self.journal_msg(&PipelineMessage::RawItem(item.clone())).await {
+        if !self
+            .journal_msg(&PipelineMessage::RawItem(item.clone()))
+            .await
+        {
             return;
         }
-        let Some(Some(update)) = self.guard("verifier", &[item_id], self.verifier.process(item)).await else {
+        let Some(Some(update)) = self
+            .guard("verifier", &[item_id], self.verifier.process(item))
+            .await
+        else {
             return;
         };
         st.event_updates += 1;
         self.metrics.inc("at_event_updates_total", &[]);
-        if !self.journal_msg(&PipelineMessage::EventUpdate(update.clone())).await {
+        if !self
+            .journal_msg(&PipelineMessage::EventUpdate(update.clone()))
+            .await
+        {
             return;
         }
 
         // Event-level risk handling (e.g. unwinding a debunked rumor).
         if let Some(snapshot) = self.fresh_snapshot(&[update.id]).await {
             let decision = self
-                .guard_sync("risk.on_event_update", &[update.id], || self.risk.on_event_update(&update, &snapshot))
+                .guard_sync("risk.on_event_update", &[update.id], || {
+                    self.risk.on_event_update(&update, &snapshot)
+                })
                 .await
                 .flatten();
             if let Some(d) = decision {
@@ -540,11 +648,17 @@ impl Pipeline {
             }
         }
 
-        let signals = self.guard("reasoner", &[update.id], self.reasoner.analyze(&update)).await.unwrap_or_default();
+        let signals = self
+            .guard("reasoner", &[update.id], self.reasoner.analyze(&update))
+            .await
+            .unwrap_or_default();
         for signal in signals {
             st.signals += 1;
             self.metrics.inc("at_signals_total", &[]);
-            if !self.journal_msg(&PipelineMessage::Signal(signal.clone())).await {
+            if !self
+                .journal_msg(&PipelineMessage::Signal(signal.clone()))
+                .await
+            {
                 continue;
             }
             self.observe_latency("signal", received_at);
@@ -553,7 +667,9 @@ impl Pipeline {
                 continue;
             };
             let Some(decision) = self
-                .guard_sync("risk.evaluate", &[signal.id], || self.risk.evaluate(&signal, &snapshot))
+                .guard_sync("risk.evaluate", &[signal.id], || {
+                    self.risk.evaluate(&signal, &snapshot)
+                })
                 .await
             else {
                 continue;
@@ -564,19 +680,31 @@ impl Pipeline {
     }
 
     async fn fresh_snapshot(&self, related: &[Id]) -> Option<PortfolioSnapshot> {
-        self.guard("executor.snapshot", related, async { Ok(self.executor.snapshot().await) }).await
+        self.guard("executor.snapshot", related, async {
+            Ok(self.executor.snapshot().await)
+        })
+        .await
     }
 
-    async fn handle_decision(&self, decision: RiskDecision, origin: Option<Timestamp>, st: &mut TickStats) {
+    async fn handle_decision(
+        &self,
+        decision: RiskDecision,
+        origin: Option<Timestamp>,
+        st: &mut TickStats,
+    ) {
         st.decisions += 1;
         let verdict = match decision.verdict {
             Verdict::Approved => "approved",
             Verdict::Modified => "modified",
             Verdict::Rejected => "rejected",
         };
-        self.metrics.inc("at_decisions_total", &[("verdict", verdict)]);
+        self.metrics
+            .inc("at_decisions_total", &[("verdict", verdict)]);
         // The decision is on record before any intent can reach a broker.
-        if !self.journal_msg(&PipelineMessage::RiskDecision(decision.clone())).await {
+        if !self
+            .journal_msg(&PipelineMessage::RiskDecision(decision.clone()))
+            .await
+        {
             return;
         }
         if decision.verdict == Verdict::Rejected {
@@ -596,11 +724,15 @@ impl Pipeline {
             if self.kill.is_active() {
                 self.refresh_kill_switch().await;
                 st.intents_blocked += 1;
-                self.metrics.inc("at_intents_total", &[("outcome", "blocked_kill_switch")]);
+                self.metrics
+                    .inc("at_intents_total", &[("outcome", "blocked_kill_switch")]);
                 self.record_note(
                     Severity::Warning,
                     "platform.kill_switch",
-                    format!("intent {} ({:?} {} x{}) not submitted: kill switch active", intent.id, intent.side, intent.symbol, intent.quantity),
+                    format!(
+                        "intent {} ({:?} {} x{}) not submitted: kill switch active",
+                        intent.id, intent.side, intent.symbol, intent.quantity
+                    ),
                     vec![intent.id, decision.id],
                 )
                 .await;
@@ -608,25 +740,46 @@ impl Pipeline {
             }
             let ids = [intent.id, decision.id];
             st.intents_submitted += 1;
-            match self.guard("executor.submit", &ids, self.executor.submit(intent)).await {
+            match self
+                .guard("executor.submit", &ids, self.executor.submit(intent))
+                .await
+            {
                 Some(report) => {
-                    self.metrics.inc("at_intents_total", &[("outcome", "submitted")]);
+                    self.metrics
+                        .inc("at_intents_total", &[("outcome", "submitted")]);
                     self.record_report(report, origin, st).await;
                 }
-                None => self.metrics.inc("at_intents_total", &[("outcome", "submit_failed")]),
+                None => self
+                    .metrics
+                    .inc("at_intents_total", &[("outcome", "submit_failed")]),
             }
         }
     }
 
-    async fn record_report(&self, report: ExecutionReport, origin: Option<Timestamp>, st: &mut TickStats) {
+    async fn record_report(
+        &self,
+        report: ExecutionReport,
+        origin: Option<Timestamp>,
+        st: &mut TickStats,
+    ) {
         for order in &report.orders {
-            if self.journal_msg(&PipelineMessage::Order(order.clone())).await {
+            if self
+                .journal_msg(&PipelineMessage::Order(order.clone()))
+                .await
+            {
                 st.orders += 1;
-                self.metrics.inc("at_orders_total", &[("status", order_status_label(order.status))]);
+                self.metrics.inc(
+                    "at_orders_total",
+                    &[("status", order_status_label(order.status))],
+                );
             }
         }
         for fill in &report.fills {
-            let fresh = self.state.lock().map(|mut s| s.seen_fills.insert(fill.id)).unwrap_or(true);
+            let fresh = self
+                .state
+                .lock()
+                .map(|mut s| s.seen_fills.insert(fill.id))
+                .unwrap_or(true);
             if !fresh {
                 continue;
             }
@@ -641,14 +794,34 @@ impl Pipeline {
         let related = vec![report.intent_id];
         match report.status {
             ExecStatus::Failed => {
-                self.raise(Severity::Critical, "platform.execution", format!("execution failed: {}", report.detail), related, Some("exec:failed")).await;
+                self.raise(
+                    Severity::Critical,
+                    "platform.execution",
+                    format!("execution failed: {}", report.detail),
+                    related,
+                    Some("exec:failed"),
+                )
+                .await;
             }
             ExecStatus::Rejected => {
-                self.raise(Severity::Warning, "platform.execution", format!("execution rejected: {}", report.detail), related, Some("exec:rejected")).await;
+                self.raise(
+                    Severity::Warning,
+                    "platform.execution",
+                    format!("execution rejected: {}", report.detail),
+                    related,
+                    Some("exec:rejected"),
+                )
+                .await;
             }
             status => {
                 if report.orders.is_empty() && report.fills.is_empty() {
-                    self.record_note(Severity::Info, "platform.execution", format!("intent {status:?}: {}", report.detail), related).await;
+                    self.record_note(
+                        Severity::Info,
+                        "platform.execution",
+                        format!("intent {status:?}: {}", report.detail),
+                        related,
+                    )
+                    .await;
                 }
             }
         }
@@ -660,7 +833,10 @@ impl Pipeline {
             if self.risk.mode() != TradingMode::Halted {
                 self.set_risk_mode(TradingMode::Halted, "kill switch re-asserted");
             }
-        } else if let Some(reports) = self.guard("executor.on_tick", &[], self.executor.on_tick()).await {
+        } else if let Some(reports) = self
+            .guard("executor.on_tick", &[], self.executor.on_tick())
+            .await
+        {
             for r in reports {
                 self.record_report(r, None, st).await;
             }
@@ -671,24 +847,31 @@ impl Pipeline {
         };
         self.metrics.set_gauge("at_equity", &[], snapshot.equity);
         self.metrics.set_gauge("at_cash", &[], snapshot.cash);
-        self.metrics.set_gauge("at_open_orders", &[], f64::from(snapshot.open_orders));
-        self.metrics.set_gauge("at_trading_mode", &[], mode_value(self.risk.mode()));
+        self.metrics
+            .set_gauge("at_open_orders", &[], f64::from(snapshot.open_orders));
+        self.metrics
+            .set_gauge("at_trading_mode", &[], mode_value(self.risk.mode()));
 
         let due = {
             let Ok(mut s) = self.state.lock() else { return };
             s.latest_snapshot = Some(snapshot.clone());
-            let due = s
-                .last_snapshot_journaled
-                .is_none_or(|t| snapshot.at - t >= ChronoDuration::seconds(self.cfg.snapshot_secs as i64) || snapshot.at < t);
+            let due = s.last_snapshot_journaled.is_none_or(|t| {
+                snapshot.at - t >= ChronoDuration::seconds(self.cfg.snapshot_secs as i64)
+                    || snapshot.at < t
+            });
             if due {
                 s.last_snapshot_journaled = Some(snapshot.at);
             }
             due
         };
         if due {
-            self.journal_msg(&PipelineMessage::Snapshot(snapshot.clone())).await;
+            self.journal_msg(&PipelineMessage::Snapshot(snapshot.clone()))
+                .await;
         }
-        let alerts = self.guard_sync("risk.on_snapshot", &[], || self.risk.on_snapshot(&snapshot)).await.unwrap_or_default();
+        let alerts = self
+            .guard_sync("risk.on_snapshot", &[], || self.risk.on_snapshot(&snapshot))
+            .await
+            .unwrap_or_default();
         for alert in alerts {
             let key = format!("risk:{}", alert.source);
             self.relay_alert(alert, key).await;
@@ -698,19 +881,32 @@ impl Pipeline {
     /// Reconcile the executor ledger against the broker. A mismatch raises a Critical alert and
     /// moves the risk gate to `ReduceOnly` (unless it is already halted).
     pub async fn reconcile(&self) {
-        let Some(report) = self.guard("executor.reconcile", &[], self.executor.reconcile()).await else {
+        let Some(report) = self
+            .guard("executor.reconcile", &[], self.executor.reconcile())
+            .await
+        else {
             return;
         };
         if report.ok {
             self.metrics.inc("at_reconcile_total", &[("result", "ok")]);
             return;
         }
-        self.metrics.inc("at_reconcile_total", &[("result", "mismatch")]);
-        let symbols: Vec<&str> = report.mismatches.iter().map(|m| m.symbol.as_str()).collect();
+        self.metrics
+            .inc("at_reconcile_total", &[("result", "mismatch")]);
+        let symbols: Vec<&str> = report
+            .mismatches
+            .iter()
+            .map(|m| m.symbol.as_str())
+            .collect();
         self.raise(
             Severity::Critical,
             "platform.reconcile",
-            format!("ledger/broker mismatch ({} position(s): {}): {}", symbols.len(), symbols.join(","), report.detail),
+            format!(
+                "ledger/broker mismatch ({} position(s): {}): {}",
+                symbols.len(),
+                symbols.join(","),
+                report.detail
+            ),
             vec![],
             Some("reconcile_mismatch"),
         )
@@ -724,7 +920,8 @@ impl Pipeline {
 #[async_trait]
 impl FailureSink for Pipeline {
     async fn task_failed(&self, task: &str, consecutive: u32, error: &str, alert: bool) {
-        self.metrics.inc("at_task_restarts_total", &[("task", task)]);
+        self.metrics
+            .inc("at_task_restarts_total", &[("task", task)]);
         if alert {
             self.raise(
                 Severity::Warning,
@@ -762,27 +959,48 @@ fn describe_metrics(m: &Metrics) {
     for (name, help) in [
         ("at_ticks_total", "Pipeline ticks completed."),
         ("at_items_total", "Raw items processed."),
-        ("at_event_updates_total", "Event updates produced by the verifier."),
+        (
+            "at_event_updates_total",
+            "Event updates produced by the verifier.",
+        ),
         ("at_signals_total", "Signals produced by the reasoner."),
         ("at_decisions_total", "Risk decisions by verdict."),
         ("at_intents_total", "Order intents by outcome."),
         ("at_orders_total", "Order records journaled by status."),
         ("at_fills_total", "Fills journaled."),
-        ("at_feed_updates_total", "Market data updates written by feeds."),
+        (
+            "at_feed_updates_total",
+            "Market data updates written by feeds.",
+        ),
         ("at_stage_errors_total", "Isolated stage failures by stage."),
         ("at_alerts_total", "Alerts raised by severity."),
-        ("at_alerts_suppressed_total", "Alerts dropped by the rate limiter."),
-        ("at_journal_entries_total", "Journal entries appended by kind."),
+        (
+            "at_alerts_suppressed_total",
+            "Alerts dropped by the rate limiter.",
+        ),
+        (
+            "at_journal_entries_total",
+            "Journal entries appended by kind.",
+        ),
         ("at_journal_failures_total", "Failed journal writes."),
         ("at_task_restarts_total", "Supervised task restarts."),
         ("at_reconcile_total", "Reconciliation runs by result."),
-        ("at_stage_latency_seconds", "Latency from raw item receipt to signal / decision / fill."),
+        (
+            "at_stage_latency_seconds",
+            "Latency from raw item receipt to signal / decision / fill.",
+        ),
         ("at_equity", "Portfolio equity in base currency."),
         ("at_cash", "Cash in base currency."),
         ("at_open_orders", "Open orders."),
-        ("at_trading_mode", "Risk gate mode: 0 normal, 1 reduce-only, 2 halted."),
+        (
+            "at_trading_mode",
+            "Risk gate mode: 0 normal, 1 reduce-only, 2 halted.",
+        ),
         ("at_kill_switch_active", "1 if the kill switch is active."),
-        ("at_last_tick_timestamp_seconds", "Unix time of the last completed tick."),
+        (
+            "at_last_tick_timestamp_seconds",
+            "Unix time of the last completed tick.",
+        ),
     ] {
         m.describe(name, help);
     }

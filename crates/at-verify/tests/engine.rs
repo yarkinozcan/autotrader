@@ -530,14 +530,14 @@ async fn orphan_official_denial_creates_a_debunked_event() {
 async fn window_expiry_starts_a_fresh_event() {
     let h = Harness::new();
     let a = h.news("news1", RUMOR_EN).await.unwrap();
-    h.clock.advance(Duration::hours(23));
+    h.clock.advance(Duration::hours(71));
     // Activity inside the window keeps the event alive (sliding window).
     let b = h
         .news("news2", "Central bank set to raise interest rates")
         .await
         .unwrap();
     assert_eq!(b.event.id, a.event.id);
-    h.clock.advance(Duration::hours(25));
+    h.clock.advance(Duration::hours(73));
     let c = h.news("news1", RUMOR_EN).await.unwrap();
     assert_eq!(c.change, EventChange::New);
     assert_ne!(c.event.id, a.event.id);
@@ -596,7 +596,7 @@ async fn accurate_outcome_raises_weights_and_unknown_event_errors() {
 async fn record_outcome_works_after_the_event_left_the_window() {
     let h = Harness::new();
     let a = h.news("news1", RUMOR_EN).await.unwrap();
-    h.clock.advance(Duration::hours(30));
+    h.clock.advance(Duration::hours(80));
     h.news("news2", "Explosion reported at Iranian nuclear facility")
         .await
         .unwrap();

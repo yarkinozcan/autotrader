@@ -33,7 +33,12 @@ pub struct PricedInParams<'a> {
 ///
 /// Bars are collapsed to the last close per UTC date, so any bar granularity works. Needs at
 /// least five returns; returns `None` for insufficient or degenerate (zero-variance) data.
-pub fn daily_vol(md: &dyn MarketData, symbol: &str, until: Timestamp, lookback_days: u32) -> Option<f64> {
+pub fn daily_vol(
+    md: &dyn MarketData,
+    symbol: &str,
+    until: Timestamp,
+    lookback_days: u32,
+) -> Option<f64> {
     let from = until - Duration::days(i64::from(lookback_days));
     let mut closes: BTreeMap<NaiveDate, f64> = BTreeMap::new();
     for b in md.bars(symbol, from, until) {
@@ -56,8 +61,13 @@ pub fn daily_vol(md: &dyn MarketData, symbol: &str, until: Timestamp, lookback_d
 /// Run the check. Missing prices yield `priced_in_fraction = 0` with empty fields (no information
 /// is treated as "not priced in"; the risk layer's staleness checks cover missing quotes).
 pub fn check(p: &PricedInParams<'_>) -> PricedInCheck {
-    let reference = p.md.price_at(p.symbol, p.first_seen).filter(|v| v.is_finite() && *v > 0.0);
-    let now_price = p.md.quote(p.symbol).map(|q| q.mid()).filter(|v| v.is_finite() && *v > 0.0);
+    let reference =
+        p.md.price_at(p.symbol, p.first_seen)
+            .filter(|v| v.is_finite() && *v > 0.0);
+    let now_price =
+        p.md.quote(p.symbol)
+            .map(|q| q.mid())
+            .filter(|v| v.is_finite() && *v > 0.0);
     let (Some(reference), Some(now_price)) = (reference, now_price) else {
         return PricedInCheck {
             reference_price: reference,
@@ -69,8 +79,13 @@ pub fn check(p: &PricedInParams<'_>) -> PricedInCheck {
     };
     let mv = now_price / reference - 1.0;
     let signed = mv * p.direction.sign();
-    let fraction = if p.expected_move > 0.0 { (signed / p.expected_move).clamp(0.0, 1.0) } else { 0.0 };
-    let vol = daily_vol(p.md, p.symbol, p.first_seen, p.vol_lookback_days).unwrap_or(p.default_daily_vol);
+    let fraction = if p.expected_move > 0.0 {
+        (signed / p.expected_move).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let vol =
+        daily_vol(p.md, p.symbol, p.first_seen, p.vol_lookback_days).unwrap_or(p.default_daily_vol);
     let elapsed_days = ((p.now - p.first_seen).num_seconds() as f64 / 86_400.0).max(1.0 / 24.0);
     let z = mv / (vol * elapsed_days.sqrt());
     PricedInCheck {
@@ -103,7 +118,15 @@ mod tests {
     }
 
     fn bar(day_offset: i64, close: f64) -> Bar {
-        Bar { symbol: "X".into(), start: t0() - Duration::days(day_offset), open: close, high: close, low: close, close, volume: 1.0 }
+        Bar {
+            symbol: "X".into(),
+            start: t0() - Duration::days(day_offset),
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 1.0,
+        }
     }
 
     #[test]
@@ -116,9 +139,15 @@ mod tests {
         assert!((c.priced_in_fraction - 0.4).abs() < 1e-9);
         assert!((c.move_since_first_seen.unwrap() + 0.02).abs() < 1e-9);
         // bullish: the move went the other way => 0
-        assert_eq!(check(&params(&md, Direction::Bullish, 0.05)).priced_in_fraction, 0.0);
+        assert_eq!(
+            check(&params(&md, Direction::Bullish, 0.05)).priced_in_fraction,
+            0.0
+        );
         // overshoot clamps to 1
-        assert_eq!(check(&params(&md, Direction::Bearish, 0.01)).priced_in_fraction, 1.0);
+        assert_eq!(
+            check(&params(&md, Direction::Bearish, 0.01)).priced_in_fraction,
+            1.0
+        );
     }
 
     #[test]
@@ -148,7 +177,11 @@ mod tests {
         let md = InMemoryMarketData::new();
         let c = check(&params(&md, Direction::Bearish, 0.05));
         assert_eq!(c.priced_in_fraction, 0.0);
-        assert!(c.reference_price.is_none() && c.price_now.is_none() && c.move_since_first_seen.is_none());
+        assert!(
+            c.reference_price.is_none()
+                && c.price_now.is_none()
+                && c.move_since_first_seen.is_none()
+        );
         md.push_bar(bar(0, 100.0));
         let c = check(&params(&md, Direction::Bearish, 0.05));
         assert_eq!(c.reference_price, Some(100.0));

@@ -20,16 +20,31 @@ pub struct JsonApiSource {
 }
 
 fn check_pointer(name: &str, p: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(p.is_empty() || p.starts_with('/'), "json_api pointer {name} must be empty or start with '/': {p:?}");
+    anyhow::ensure!(
+        p.is_empty() || p.starts_with('/'),
+        "json_api pointer {name} must be empty or start with '/': {p:?}"
+    );
     Ok(())
 }
 
 impl JsonApiSource {
     /// `token` is the already-resolved secret (from `token_env`), if any.
     /// Fails on empty URL/title pointer or malformed pointers.
-    pub fn new(cfg: &JsonApiConfig, token: Option<String>, rt: &IngestRuntime) -> anyhow::Result<Self> {
-        anyhow::ensure!(!cfg.url.trim().is_empty(), "json_api '{}': url is empty", cfg.id);
-        anyhow::ensure!(!cfg.title_pointer.is_empty(), "json_api '{}': title_pointer is required", cfg.id);
+    pub fn new(
+        cfg: &JsonApiConfig,
+        token: Option<String>,
+        rt: &IngestRuntime,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            !cfg.url.trim().is_empty(),
+            "json_api '{}': url is empty",
+            cfg.id
+        );
+        anyhow::ensure!(
+            !cfg.title_pointer.is_empty(),
+            "json_api '{}': title_pointer is required",
+            cfg.id
+        );
         check_pointer("items_pointer", &cfg.items_pointer)?;
         check_pointer("title_pointer", &cfg.title_pointer)?;
         for (n, p) in [
@@ -51,16 +66,26 @@ impl JsonApiSource {
     }
 
     fn headers(&self) -> Vec<(String, String)> {
-        let mut h: Vec<(String, String)> = self.cfg.headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut h: Vec<(String, String)> = self
+            .cfg
+            .headers
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         if let Some(t) = &self.token {
-            h.push((self.cfg.auth_header.clone(), format!("{}{}", self.cfg.auth_prefix, t)));
+            h.push((
+                self.cfg.auth_header.clone(),
+                format!("{}{}", self.cfg.auth_prefix, t),
+            ));
         }
         h
     }
 }
 
 fn field(item: &Value, ptr: &Option<String>) -> Option<String> {
-    ptr.as_deref().and_then(|p| pointer(item, p)).and_then(scalar_string)
+    ptr.as_deref()
+        .and_then(|p| pointer(item, p))
+        .and_then(scalar_string)
 }
 
 #[async_trait]
@@ -75,7 +100,10 @@ impl Source for JsonApiSource {
 
     async fn poll(&self) -> anyhow::Result<Vec<RawItem>> {
         let secrets: Vec<&str> = self.token.iter().map(String::as_str).collect();
-        let json = self.core.fetch_json(&self.cfg.url, &self.headers(), &secrets).await?;
+        let json = self
+            .core
+            .fetch_json(&self.cfg.url, &self.headers(), &secrets)
+            .await?;
         let items = pointer(&json, &self.cfg.items_pointer)
             .and_then(Value::as_array)
             .ok_or_else(|| {
@@ -93,7 +121,9 @@ impl Source for JsonApiSource {
                 continue;
             };
             let url = field(item, &self.cfg.url_pointer);
-            let key = field(item, &self.cfg.id_pointer).or_else(|| url.clone()).unwrap_or_default();
+            let key = field(item, &self.cfg.id_pointer)
+                .or_else(|| url.clone())
+                .unwrap_or_default();
             cands.push(Candidate {
                 key,
                 title,

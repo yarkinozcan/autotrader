@@ -15,7 +15,11 @@ pub struct HttpResponse {
 
 impl HttpResponse {
     pub fn ok(body: impl Into<String>) -> Self {
-        HttpResponse { status: 200, body: body.into(), headers: BTreeMap::new() }
+        HttpResponse {
+            status: 200,
+            body: body.into(),
+            headers: BTreeMap::new(),
+        }
     }
     pub fn is_success(&self) -> bool {
         (200..300).contains(&self.status)
@@ -40,7 +44,10 @@ pub struct ReqwestHttp {
 
 impl ReqwestHttp {
     pub fn new(timeout: Duration, user_agent: &str) -> anyhow::Result<Self> {
-        let client = reqwest::Client::builder().timeout(timeout).user_agent(user_agent).build()?;
+        let client = reqwest::Client::builder()
+            .timeout(timeout)
+            .user_agent(user_agent)
+            .build()?;
         Ok(ReqwestHttp { client })
     }
 
@@ -49,10 +56,18 @@ impl ReqwestHttp {
         let headers = resp
             .headers()
             .iter()
-            .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_lowercase(), v.to_string())))
+            .filter_map(|(k, v)| {
+                v.to_str()
+                    .ok()
+                    .map(|v| (k.as_str().to_lowercase(), v.to_string()))
+            })
             .collect();
         let body = resp.text().await?;
-        Ok(HttpResponse { status, body, headers })
+        Ok(HttpResponse {
+            status,
+            body,
+            headers,
+        })
     }
 }
 
@@ -103,7 +118,12 @@ impl CannedHttp {
     }
 
     pub fn push(&self, url_prefix: &str, resp: HttpResponse) {
-        self.responses.lock().unwrap().entry(url_prefix.to_string()).or_default().push_back(resp);
+        self.responses
+            .lock()
+            .unwrap()
+            .entry(url_prefix.to_string())
+            .or_default()
+            .push_back(resp);
     }
 
     pub fn requests(&self) -> Vec<RecordedRequest> {
@@ -118,11 +138,14 @@ impl CannedHttp {
             .max_by_key(|p| p.len())
             .cloned();
         match key {
-            Some(k) => Ok(g.get_mut(&k).and_then(|q| q.pop_front()).unwrap_or(HttpResponse {
-                status: 404,
-                body: String::new(),
-                headers: BTreeMap::new(),
-            })),
+            Some(k) => Ok(g
+                .get_mut(&k)
+                .and_then(|q| q.pop_front())
+                .unwrap_or(HttpResponse {
+                    status: 404,
+                    body: String::new(),
+                    headers: BTreeMap::new(),
+                })),
             None => anyhow::bail!("CannedHttp: no response registered for {url}"),
         }
     }

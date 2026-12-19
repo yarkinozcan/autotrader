@@ -47,18 +47,49 @@ fn build() -> (Harness, Arc<StubFeed>) {
     );
     // Items released by the replay source at minute 1 and 3.
     for (min, title) in [(1, "first"), (3, "second")] {
-        source.push(at_core::testkit::raw_item("stub", SourceKind::News, title, "b", t0() + Duration::minutes(min)));
+        source.push(at_core::testkit::raw_item(
+            "stub",
+            SourceKind::News,
+            title,
+            "b",
+            t0() + Duration::minutes(min),
+        ));
     }
-    (Harness { pipeline, clock, verifier, risk, exec, md, journal, source, dir }, feed)
+    (
+        Harness {
+            pipeline,
+            clock,
+            verifier,
+            risk,
+            exec,
+            md,
+            journal,
+            source,
+            dir,
+        },
+        feed,
+    )
 }
 
 #[tokio::test]
 async fn replay_report_numbers() {
     let (h, _feed) = build();
-    let rep = h.pipeline.run_replay(h.clock.clone(), t0(), t0() + Duration::minutes(5), Duration::minutes(1)).await.unwrap();
+    let rep = h
+        .pipeline
+        .run_replay(
+            h.clock.clone(),
+            t0(),
+            t0() + Duration::minutes(5),
+            Duration::minutes(1),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(rep.ticks, 6);
-    assert_eq!((rep.approved, rep.modified, rep.rejected, rep.fills), (2, 0, 0, 2));
+    assert_eq!(
+        (rep.approved, rep.modified, rep.rejected, rep.fills),
+        (2, 0, 0, 2)
+    );
     assert_eq!(rep.messages["raw_item"], 2);
     assert_eq!(rep.messages["fill"], 2);
     assert_eq!(rep.messages["snapshot"], 6, "snapshot_secs=60 and step=60s");
@@ -66,7 +97,11 @@ async fn replay_report_numbers() {
     assert_eq!(rep.end_equity, 10_060.0); // 7960 cash + 20 * 105
     assert!((rep.total_return - 0.006).abs() < 1e-12);
     // Equity path 10000, 10000, 10010, 10020, 9940, 10060: peak 10020 -> trough 9940.
-    assert!((rep.max_drawdown - 80.0 / 10_020.0).abs() < 1e-12, "{}", rep.max_drawdown);
+    assert!(
+        (rep.max_drawdown - 80.0 / 10_020.0).abs() < 1e-12,
+        "{}",
+        rep.max_drawdown
+    );
     assert!((rep.pnl_by_symbol["BTCTRY"] - 60.0).abs() < 1e-9);
     assert!(rep.alerts.is_empty());
     assert_eq!(rep.totals.items, 2);
@@ -79,7 +114,15 @@ async fn replay_report_numbers() {
 async fn replay_is_deterministic() {
     let run = || async {
         let (h, _f) = build();
-        h.pipeline.run_replay(h.clock.clone(), t0(), t0() + Duration::minutes(5), Duration::minutes(1)).await.unwrap()
+        h.pipeline
+            .run_replay(
+                h.clock.clone(),
+                t0(),
+                t0() + Duration::minutes(5),
+                Duration::minutes(1),
+            )
+            .await
+            .unwrap()
     };
     assert_eq!(run().await, run().await);
 }
@@ -87,8 +130,23 @@ async fn replay_is_deterministic() {
 #[tokio::test]
 async fn replay_collects_alerts_and_keeps_going() {
     let (h, _f) = build();
-    h.source.push(at_core::testkit::raw_item("stub", SourceKind::News, "VERIFIER_ERR x", "b", t0() + Duration::minutes(2)));
-    let rep = h.pipeline.run_replay(h.clock.clone(), t0(), t0() + Duration::minutes(5), Duration::minutes(1)).await.unwrap();
+    h.source.push(at_core::testkit::raw_item(
+        "stub",
+        SourceKind::News,
+        "VERIFIER_ERR x",
+        "b",
+        t0() + Duration::minutes(2),
+    ));
+    let rep = h
+        .pipeline
+        .run_replay(
+            h.clock.clone(),
+            t0(),
+            t0() + Duration::minutes(5),
+            Duration::minutes(1),
+        )
+        .await
+        .unwrap();
     assert_eq!(rep.alerts.len(), 1);
     assert_eq!(rep.fills, 2, "the failing item did not stop later ones");
     assert_eq!(rep.totals.errors, 1);
@@ -99,9 +157,30 @@ async fn replay_rejects_bad_arguments() {
     let (h, _f) = build();
     let other = Arc::new(SimClock::new(t0()));
     let end = t0() + Duration::minutes(1);
-    let e = h.pipeline.run_replay(other, t0(), end, Duration::minutes(1)).await.unwrap_err();
+    let e = h
+        .pipeline
+        .run_replay(other, t0(), end, Duration::minutes(1))
+        .await
+        .unwrap_err();
     assert!(e.to_string().contains("pipeline's own clock"));
-    assert!(h.pipeline.run_replay(h.clock.clone(), t0(), end, Duration::zero()).await.is_err());
-    assert!(h.pipeline.run_replay(h.clock.clone(), end, t0(), Duration::minutes(1)).await.is_err());
-    assert!(h.pipeline.run_replay(h.clock.clone(), t0(), t0() + Duration::days(36500 * 1000), Duration::milliseconds(1)).await.is_err());
+    assert!(h
+        .pipeline
+        .run_replay(h.clock.clone(), t0(), end, Duration::zero())
+        .await
+        .is_err());
+    assert!(h
+        .pipeline
+        .run_replay(h.clock.clone(), end, t0(), Duration::minutes(1))
+        .await
+        .is_err());
+    assert!(h
+        .pipeline
+        .run_replay(
+            h.clock.clone(),
+            t0(),
+            t0() + Duration::days(36500 * 1000),
+            Duration::milliseconds(1)
+        )
+        .await
+        .is_err());
 }

@@ -1,1 +1,219 @@
-fn main() {}
+//! `autotrader` command-line entry point. Paper trading only in this build.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::Context;
+use at_app::{build, default_http, replay, AppConfig};
+use at_core::{Clock, SimClock, SystemClock};
+use at_platform::{Journal, KillSwitch};
+use clap::{Parser, Subcommand};
+use tracing_subscriber::EnvFilter;
+
+#[derive(Parser)]
+#[command(
+    name = "autotrader",
+    version,
+    about = "Event-driven trading system (paper trading build)"
+)]
+struct Cli {
+    /// Log as JSON lines instead of human-readable text.
+    #[arg(long, global = true)]
+    json_logs: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Parse and validate a config, build every component, and print a summary. Trades nothing.
+    CheckConfig {
+        #[arg(short, long, default_value = "config/autotrader.toml")]
+        config: PathBuf,
+    },
+    /// Run the live paper-trading loop and the ops API until Ctrl-C.
+    Run {
+        #[arg(short, long, default_value = "config/autotrader.toml")]
+        config: PathBuf,
+    },
+    /// Replay recorded news and prices through the full system on a simulated clock.
+    Replay {
+        #[arg(short, long, default_value = "config/replay.toml")]
+        config: PathBuf,
+        /// New journal file for this run (default: <data_dir>/replay-<wall-clock time>.sqlite).
+        #[arg(long)]
+        journal: Option<PathBuf>,
+        /// Also write the report as JSON to this file.
+        #[arg(long)]
+        report: Option<PathBuf>,
+    },
+    /// Print the causal chain (raw item -> event -> signal -> decision -> order -> fill) for any id.
+    Trace {
+        #[arg(long)]
+        journal: PathBuf,
+        id: uuid::Uuid,
+    },
+    /// Recompute the journal's hash chain and report the first broken entry, if any.
+    VerifyJournal {
+        #[arg(long)]
+        journal: PathBuf,
+    },
+    /// Engage the kill switch: a running process halts all trading at its next tick.
+    Halt {
+        #[arg(long, default_value = "data")]
+        data_dir: PathBuf,
+        #[arg(long, default_value = "operator halt from CLI")]
+        reason: String,
+    },
+    /// Remove the kill-switch file. A process that already halted stays halted until restarted.
+    Resume {
+        #[arg(long, default_value = "data")]
+        data_dir: PathBuf,
+    },
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    if cli.json_logs {
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .json()
+            .init();
+    } else {
+        tracing_subscriber::fmt().with_env_filter(filter).init();
+    }
+
+    match cli.command {
+        Command::CheckConfig { config } => check_config(&config),
+        Command::Run { config } => run(&config).await,
+        Command::Replay {
+            config,
+            journal,
+            report,
+        } => run_replay(&config, journal, report).await,
+        Command::Trace { journal, id } => {
+            let j = open_existing_journal(&journal)?;
+            println!("{}", j.trace(id)?.to_text());
+            Ok(())
+        }
+        Command::VerifyJournal { journal } => {
+            let j = open_existing_journal(&journal)?;
+            match j.verify_chain() {
+                Ok(n) => {
+                    println!("journal intact: {n} entries verified");
+                    Ok(())
+                }
+                Err(e) => anyhow::bail!("journal verification FAILED: {e}"),
+            }
+        }
+        Command::Halt { data_dir, reason } => {
+            let ks = KillSwitch::new(&data_dir);
+            ks.activate(&reason, SystemClock.now());
+            println!("kill switch engaged: {}", ks.file_path().display());
+            Ok(())
+        }
+        Command::Resume { data_dir } => {
+            if KillSwitch::resume_file(&data_dir)? {
+                println!("kill switch file removed. Restart the process to resume trading.");
+            } else {
+                println!("no kill switch file in {}", data_dir.display());
+            }
+            Ok(())
+        }
+    }
+}
+
+fn open_existing_journal(path: &Path) -> anyhow::Result<Journal> {
+    anyhow::ensure!(path.exists(), "journal {} does not exist", path.display());
+    Journal::open(path)
+}
+
+fn check_config(path: &Path) -> anyhow::Result<()> {
+    let cfg = AppConfig::load(path)?;
+    // Build against a throwaway journal and a simulated clock: no network, nothing persisted.
+    let tmp =
+        std::env::temp_dir().join(format!("autotrader-check-{}.sqlite", uuid::Uuid::new_v4()));
+    let clock: Arc<dyn Clock> = Arc::new(SimClock::new(SystemClock.now()));
+    let built = build(&cfg, clock, default_http()?, Some(tmp.clone()));
+    let _ = std::fs::remove_file(&tmp);
+    let system = built?;
+    println!("config OK: {}", path.display());
+    println!("  assets: {}", system.universe.iter().count());
+    println!(
+        "  sources: {} enabled",
+        cfg.ingest.sources.iter().filter(|s| s.enabled()).count()
+    );
+    println!(
+        "  feeds: {} enabled",
+        cfg.ingest.feeds.iter().filter(|f| f.enabled()).count()
+    );
+    println!("  llm provider: {:?}", cfg.reasoning.llm.provider);
+    println!(
+        "  execution mode: {:?} (paper broker only in this build)",
+        cfg.execution.mode
+    );
+    println!("  data dir: {}", cfg.platform.data_dir.display());
+    Ok(())
+}
+
+async fn run(path: &Path) -> anyhow::Result<()> {
+    let cfg = AppConfig::load(path)?;
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let system = build(&cfg, clock, default_http()?, None)?;
+    tracing::info!(journal = %system.journal_path.display(), "starting paper trading");
+
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    let ops = tokio::spawn(at_platform::serve(system.pipeline.clone(), rx.clone()));
+    let main_loop = tokio::spawn(system.pipeline.clone().run(rx));
+
+    tokio::signal::ctrl_c()
+        .await
+        .context("waiting for Ctrl-C")?;
+    tracing::info!("shutdown requested");
+    let _ = tx.send(true);
+    main_loop.await.context("main loop task")??;
+    ops.await.context("ops task")??;
+    Ok(())
+}
+
+async fn run_replay(
+    path: &Path,
+    journal: Option<PathBuf>,
+    report_path: Option<PathBuf>,
+) -> anyhow::Result<()> {
+    let cfg = AppConfig::load(path)?;
+    let journal = journal.unwrap_or_else(|| {
+        cfg.platform.data_dir.join(format!(
+            "replay-{}.sqlite",
+            SystemClock.now().format("%Y%m%dT%H%M%S")
+        ))
+    });
+    let outcome = replay::run(&cfg, default_http()?, journal.clone()).await?;
+    let r = &outcome.report;
+    println!("replay {} -> {} ({} ticks)", r.from, r.to, r.ticks);
+    println!("journal: {}", journal.display());
+    println!("messages: {:?}", r.messages);
+    println!(
+        "decisions: {} approved, {} modified, {} rejected; {} fills",
+        r.approved, r.modified, r.rejected, r.fills
+    );
+    println!(
+        "equity: {:.2} -> {:.2} ({:+.2}%), max drawdown {:.2}%",
+        r.start_equity,
+        r.end_equity,
+        r.total_return * 100.0,
+        r.max_drawdown * 100.0
+    );
+    for (sym, pnl) in &r.pnl_by_symbol {
+        println!("  pnl {sym:>10}: {pnl:>14.2}");
+    }
+    println!("alerts: {}", r.alerts.len());
+    if let Some(p) = report_path {
+        std::fs::write(&p, serde_json::to_string_pretty(r)?)
+            .with_context(|| format!("writing {}", p.display()))?;
+        println!("report written to {}", p.display());
+    }
+    Ok(())
+}

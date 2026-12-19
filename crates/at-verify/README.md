@@ -22,7 +22,7 @@ Modules: `text` (folding, phrase matching), `lexicon` (bilingual concepts), `emb
 
 ## Config (`[verify]`, example in `config/examples/verify.toml`)
 
-`window_hours` 24, `similarity_threshold` 0.20, `denial_similarity_threshold` 0.20,
+`window_hours` 72, `similarity_threshold` 0.25, `denial_similarity_threshold` 0.25,
 `repeat_similarity` 0.95, `confirm_min_weight` 0.85, `developing_min_credibility` 0.6,
 `prior_strength` 20, `denial_cues`, `max_active_events` 5000, `archive_days` 30,
 `[verify.kind_defaults]`, `[[verify.sources]]` `{id, credibility, tier, syndication_group?, can_confirm}`,
@@ -33,7 +33,8 @@ duplicate source ids, or `can_confirm` on a tier other than `official`/`primary_
 
 1. **Folding**: Turkish-aware lowercase (`I->ı`, `İ->i`), diacritics folded, punctuation removed.
 2. **Embedding**: folded `title + first 600 body chars`, stop words removed; features are word
-   unigrams, bigrams, char 3-5 grams (per word, with boundary markers) and *concept* features,
+   unigrams, a 5-char stem per long word (`artirimina`/`artirildi` -> `artir`), bigrams, char 3-5
+   grams (per word, weight 0.12) and *concept* features (weight 3.0),
    FNV-1a hashed into 2^16 buckets, `1 + ln tf`, L2-normalised sparse vector.
    Concepts are a small bilingual lexicon (`faiz*`/`rate*` -> `rate`, `artir*`/`hike*` -> `hike`,
    `tcmb`/`central bank*` -> `central_bank`, ...). They are what lets "TCMB faiz artırımına gidecek"
@@ -61,25 +62,33 @@ duplicate source ids, or `can_confirm` on a tier other than `official`/`primary_
 
 | set | pairs | range |
 |---|---|---|
-| paraphrased headlines, EN and TR (same language) | 16 | 0.237 .. 0.802 |
-| paraphrased full articles (title + 600 chars) | 4 | 0.553 .. 0.679 |
-| cross-language headlines (TR vs EN, via lexicon) | 4 | 0.229 .. 0.422 |
-| unrelated headlines | 9 | 0.000 .. 0.030 |
-| unrelated full articles (shared finance vocabulary) | 4 | 0.017 .. 0.132 |
-| same topic, *different* claim (hike vs cut, TCMB vs Fed, ECDSA vs RSA) | 3 | 0.767 .. 0.844 |
+| paraphrased headlines, EN and TR (same language) | 16 | 0.562 .. 0.915 |
+| paraphrased full articles (title + 600 chars) | 4 | 0.606 .. 0.752 |
+| cross-language headlines (TR vs EN, via lexicon) | 4 | 0.684 .. 0.791 |
+| unrelated headlines | 9 | 0.000 .. 0.003 |
+| unrelated full articles (shared finance vocabulary) | 4 | 0.002 .. 0.169 |
+| same topic, *different* claim (hike vs cut, TCMB vs Fed, ECDSA vs RSA) | 3 | 0.748 .. 0.943 |
+| `scenarios/news.jsonl`: TR rumor vs EN article of the same hike story | 2 | 0.28 .. 0.32 |
+| same scenario: TR rumor vs official TR "Politika faizi 250 baz puan artırıldı" | 2 | 0.43 .. 0.47 |
+| same scenario: unrelated stories | all other | <= 0.09 |
 
-**Default threshold 0.20**: 0.07 above the worst unrelated article pair and 0.03 below the
-weakest paraphrase. The shipped value is tuned for short news items; 0.35 (the initial guess)
-would have split 3 of 16 paraphrase headlines (and 3 of 4 cross-language pairs). Raise it if you see unrelated stories merging, lower it if
-paraphrases fragment; both are gated by tests in `tests/similarity.rs`.
+**Default threshold 0.25**: 0.08 above the worst unrelated article pair and 0.03+ below the
+weakest real-world cross-language article pair of the scenario. The first version (char-gram
+heavy, concepts weight 1.2, threshold 0.20) fragmented the TCMB hike story into three events
+because a Turkish rumor and an English article share almost no words; fixes: concept features
+now dominate char grams, a stem feature handles Turkish agglutination, the lexicon gained policy
+rate / basis points / meeting / rumor-source / bond-fund vocabulary. Tests in
+`tests/similarity.rs` and `tests/scenario.rs` (the replay scenario must form exactly the intended
+events) gate this. `window_hours` is now 72 because a rumor-to-official-decision story spans days
+and the window slides on last activity.
 
 ## Known limits
 
-- **Opposite or different claims about the same topic cluster together** (0.77-0.84 above): the
+- **Opposite or different claims about the same topic cluster together** (0.75-0.94 above; the stronger lexicon made this worse): the
   embedder sees topic overlap, not polarity or the acting entity. "Fed to hike" can join a TCMB
   hike event; "hike" and "cut" headlines can merge. This is the largest limitation; mitigation
   needs entity/negation-aware matching or an LLM check and is not attempted here.
-- Cross-language matching works only through the lexicon (curated, ~20 concepts); texts about
+- Cross-language matching works only through the lexicon (curated, ~25 concepts); texts about
   topics outside it match only on shared tokens (tickers, names, numbers).
 - Denial detection is cue-based on folded text: paraphrased denials without a cue are missed
   (state stays up), and a cue word in an unrelated sentence of an official item can debunk a

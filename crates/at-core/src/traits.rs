@@ -47,7 +47,11 @@ pub trait Reasoner: Send + Sync {
 pub trait RiskGate: Send + Sync {
     fn evaluate(&self, signal: &Signal, portfolio: &PortfolioSnapshot) -> RiskDecision;
     /// Handles event-level changes, e.g. unwinding trades of a debunked rumor.
-    fn on_event_update(&self, update: &EventUpdate, portfolio: &PortfolioSnapshot) -> Option<RiskDecision>;
+    fn on_event_update(
+        &self,
+        update: &EventUpdate,
+        portfolio: &PortfolioSnapshot,
+    ) -> Option<RiskDecision>;
     /// Updates drawdown tracking; may trip circuit breakers. Returns alerts raised.
     fn on_snapshot(&self, portfolio: &PortfolioSnapshot) -> Vec<Alert>;
     fn mode(&self) -> TradingMode;

@@ -2,8 +2,8 @@ mod common;
 
 use at_core::testkit::t0;
 use at_core::{Clock, HttpResponse, InMemoryMarketData, MarketData, MarketFeed};
-use chrono::Duration;
 use at_ingest::{IngestConfig, IngestRuntime, QuoteTime, ReplayCsvFeed};
+use chrono::Duration;
 use common::{fixture_path, World};
 
 fn replay_csv_cfg(extra: &str) -> String {
@@ -51,7 +51,11 @@ async fn replay_csv_releases_bars_only_after_they_end_and_quotes_open_meanwhile(
     w.clock.set(day(10));
     assert_eq!(feed.poll(&md).await.unwrap(), 4);
     assert_eq!(md.bars("THYAO", day(-60), day(60)).len(), 1);
-    assert_eq!(md.quote("THYAO").unwrap().last, 301.0, "open of the 09:10 bar");
+    assert_eq!(
+        md.quote("THYAO").unwrap().last,
+        301.0,
+        "open of the 09:10 bar"
+    );
     assert_eq!(md.quote("BTCTRY").unwrap().last, 4_005_000.0);
 
     // Same instant again: nothing released twice, quotes only re-stamped.
@@ -70,18 +74,27 @@ async fn replay_csv_releases_bars_only_after_they_end_and_quotes_open_meanwhile(
 async fn replay_csv_hourly_bar_is_invisible_until_it_ends() {
     let w = World::new();
     let md = InMemoryMarketData::new();
-    let csv = "X,2026-03-11T07:00:00Z,100,201,99,200,10\nX,2026-03-11T08:00:00Z,200,205,199,204,10\n";
+    let csv =
+        "X,2026-03-11T07:00:00Z,100,201,99,200,10\nX,2026-03-11T08:00:00Z,200,205,199,204,10\n";
     let feed = csv_feed(&w, csv, QuoteTime::Poll, None);
     assert_eq!(feed.bar_duration("X"), Some(Duration::hours(1)));
     w.clock.set(at(7, 30));
     feed.poll(&md).await.unwrap();
-    assert_eq!(md.quote("X").unwrap().last, 100.0, "quote shows the open at 07:30");
+    assert_eq!(
+        md.quote("X").unwrap().last,
+        100.0,
+        "quote shows the open at 07:30"
+    );
     assert!(md.bars("X", at(0, 0), at(23, 0)).is_empty());
     assert!(md.price_at("X", at(7, 30)).is_none());
     w.clock.set(at(8, 0));
     feed.poll(&md).await.unwrap();
     assert_eq!(md.bars("X", at(0, 0), at(23, 0)).len(), 1);
-    assert_eq!(md.quote("X").unwrap().last, 200.0, "08:00: 07:00 bar ended; quote = 08:00 bar's open");
+    assert_eq!(
+        md.quote("X").unwrap().last,
+        200.0,
+        "08:00: 07:00 bar ended; quote = 08:00 bar's open"
+    );
 }
 
 #[tokio::test]
@@ -96,10 +109,20 @@ async fn replay_csv_no_quote_or_bar_ever_exceeds_now_information() {
         w.clock.set(t);
         feed.poll(&md).await.unwrap();
         let q = md.quote("X").unwrap().last;
-        let expected = if t < at(8, 0) { 100.0 } else if t < at(9, 0) { 200.0 } else { 50.0 };
+        let expected = if t < at(8, 0) {
+            100.0
+        } else if t < at(9, 0) {
+            200.0
+        } else {
+            50.0
+        };
         assert_eq!(q, expected, "at {t} quote {q} leaks the future");
         for b in md.bars("X", at(0, 0), at(23, 0)) {
-            assert!(b.start + Duration::hours(1) <= t, "bar {} visible too early at {t}", b.start);
+            assert!(
+                b.start + Duration::hours(1) <= t,
+                "bar {} visible too early at {t}",
+                b.start
+            );
         }
         t += Duration::minutes(5);
     }
@@ -111,20 +134,41 @@ async fn replay_csv_infers_minimum_gap_across_overnight_gap_and_honours_explicit
     let md = InMemoryMarketData::new();
     let csv = "X,2026-03-11T10:00:00Z,10,11,10,11,1\nX,2026-03-11T11:00:00Z,11,12,11,12,1\nX,2026-03-11T12:00:00Z,12,13,12,13,1\nX,2026-03-12T10:00:00Z,20,21,20,21,1\nY,2026-03-11T10:00:00Z,5,5,5,5,1\n";
     let feed = csv_feed(&w, csv, QuoteTime::Poll, None);
-    assert_eq!(feed.bar_duration("X"), Some(Duration::hours(1)), "minimum gap, not the overnight gap");
-    assert_eq!(feed.bar_duration("Y"), Some(Duration::hours(1)), "single bar falls back to 3600 s");
+    assert_eq!(
+        feed.bar_duration("X"),
+        Some(Duration::hours(1)),
+        "minimum gap, not the overnight gap"
+    );
+    assert_eq!(
+        feed.bar_duration("Y"),
+        Some(Duration::hours(1)),
+        "single bar falls back to 3600 s"
+    );
     // Overnight: the 12:00 bar ended long ago, its close is the quote until 10:00 next day.
-    w.clock.set(at(0, 0) + Duration::days(1) + Duration::hours(2));
+    w.clock
+        .set(at(0, 0) + Duration::days(1) + Duration::hours(2));
     feed.poll(&md).await.unwrap();
     assert_eq!(md.quote("X").unwrap().last, 13.0);
-    assert_eq!(md.bars("X", at(0, 0), at(0, 0) + Duration::days(2)).len(), 3);
+    assert_eq!(
+        md.bars("X", at(0, 0), at(0, 0) + Duration::days(2)).len(),
+        3
+    );
 
     let w2 = World::new();
     let md2 = InMemoryMarketData::new();
-    let feed2 = csv_feed(&w2, "X,2026-03-11T07:00:00Z,100,201,99,200,10\nX,2026-03-11T08:00:00Z,200,205,199,204,10\n", QuoteTime::Poll, Some(1800));
+    let feed2 = csv_feed(
+        &w2,
+        "X,2026-03-11T07:00:00Z,100,201,99,200,10\nX,2026-03-11T08:00:00Z,200,205,199,204,10\n",
+        QuoteTime::Poll,
+        Some(1800),
+    );
     w2.clock.set(at(7, 30));
     feed2.poll(&md2).await.unwrap();
-    assert_eq!(md2.bars("X", at(0, 0), at(23, 0)).len(), 1, "explicit 30 min bars: released at 07:30");
+    assert_eq!(
+        md2.bars("X", at(0, 0), at(23, 0)).len(),
+        1,
+        "explicit 30 min bars: released at 07:30"
+    );
     assert_eq!(md2.quote("X").unwrap().last, 200.0);
 }
 
@@ -132,16 +176,29 @@ async fn replay_csv_infers_minimum_gap_across_overnight_gap_and_honours_explicit
 async fn replay_csv_bar_end_quote_time_stamps_with_information_time_and_skips_unchanged() {
     let w = World::new();
     let md = InMemoryMarketData::new();
-    let csv = "X,2026-03-11T07:00:00Z,100,201,99,200,10\nX,2026-03-11T08:00:00Z,200,205,199,204,10\n";
+    let csv =
+        "X,2026-03-11T07:00:00Z,100,201,99,200,10\nX,2026-03-11T08:00:00Z,200,205,199,204,10\n";
     let feed = csv_feed(&w, csv, QuoteTime::BarEnd, None);
     w.clock.set(at(7, 30));
     assert_eq!(feed.poll(&md).await.unwrap(), 1);
-    assert_eq!(md.quote("X").unwrap().at, at(7, 0), "open known since the bar start");
-    assert_eq!(feed.poll(&md).await.unwrap(), 0, "unchanged quote is not rewritten");
+    assert_eq!(
+        md.quote("X").unwrap().at,
+        at(7, 0),
+        "open known since the bar start"
+    );
+    assert_eq!(
+        feed.poll(&md).await.unwrap(),
+        0,
+        "unchanged quote is not rewritten"
+    );
     w.clock.set(at(10, 0));
     assert_eq!(feed.poll(&md).await.unwrap(), 3, "2 bars + quote");
     let q = md.quote("X").unwrap();
-    assert_eq!((q.last, q.at), (204.0, at(9, 0)), "close stamped with the bar end");
+    assert_eq!(
+        (q.last, q.at),
+        (204.0, at(9, 0)),
+        "close stamped with the bar end"
+    );
 }
 
 #[test]
@@ -171,7 +228,10 @@ symbols = [
 "#;
 
 fn closes(md: &InMemoryMarketData, sym: &str) -> Vec<f64> {
-    md.bars(sym, t0() - Duration::days(1), t0() + Duration::days(1)).iter().map(|b| b.close).collect()
+    md.bars(sym, t0() - Duration::days(1), t0() + Duration::days(1))
+        .iter()
+        .map(|b| b.close)
+        .collect()
 }
 
 #[tokio::test]
@@ -206,8 +266,15 @@ async fn simulated_is_deterministic_and_generates_history_then_one_bar_per_inter
         assert_eq!((pair[1].start - pair[0].start).num_seconds(), 60);
     }
     for bar in &bars {
-        assert!(bar.start + Duration::seconds(60) <= a.clock.now(), "released before it ended");
-        assert!(bar.low <= bar.open.min(bar.close) && bar.high >= bar.open.max(bar.close) && bar.low > 0.0);
+        assert!(
+            bar.start + Duration::seconds(60) <= a.clock.now(),
+            "released before it ended"
+        );
+        assert!(
+            bar.low <= bar.open.min(bar.close)
+                && bar.high >= bar.open.max(bar.close)
+                && bar.low > 0.0
+        );
     }
     let q = md_a.quote("THYAO").unwrap();
     assert_eq!(q.last, bars.last().unwrap().close);
@@ -218,14 +285,29 @@ async fn simulated_is_deterministic_and_generates_history_then_one_bar_per_inter
 async fn simulated_seed_and_symbol_set_behave() {
     let w = World::new();
     let other_seed = w.feed(&SIM.replace("seed = 7", "seed = 8"));
-    let only_thy = w.feed(&SIM.replace("  { symbol = \"BTCTRY\", start_price = 4000000.0, vol = 0.6 },\n", ""));
+    let only_thy = w.feed(&SIM.replace(
+        "  { symbol = \"BTCTRY\", start_price = 4000000.0, vol = 0.6 },\n",
+        "",
+    ));
     let base = w.feed(SIM);
-    let (m1, m2, m3) = (InMemoryMarketData::new(), InMemoryMarketData::new(), InMemoryMarketData::new());
+    let (m1, m2, m3) = (
+        InMemoryMarketData::new(),
+        InMemoryMarketData::new(),
+        InMemoryMarketData::new(),
+    );
     base.poll(&m1).await.unwrap();
     other_seed.poll(&m2).await.unwrap();
     only_thy.poll(&m3).await.unwrap();
-    assert_ne!(closes(&m1, "THYAO"), closes(&m2, "THYAO"), "different seed, different path");
-    assert_eq!(closes(&m1, "THYAO"), closes(&m3, "THYAO"), "removing another symbol does not perturb this one");
+    assert_ne!(
+        closes(&m1, "THYAO"),
+        closes(&m2, "THYAO"),
+        "different seed, different path"
+    );
+    assert_eq!(
+        closes(&m1, "THYAO"),
+        closes(&m3, "THYAO"),
+        "removing another symbol does not perturb this one"
+    );
 }
 
 #[tokio::test]
@@ -283,7 +365,10 @@ async fn json_ticker_writes_quotes_and_aggregates_bars_per_bucket() {
 
     assert_eq!(feed.poll(&md).await.unwrap(), 4);
     let q = md.quote("BTCTRY").unwrap();
-    assert_eq!((q.last, q.bid, q.ask), (4_000_000.0, Some(3_999_000.0), Some(4_001_000.0)));
+    assert_eq!(
+        (q.last, q.bid, q.ask),
+        (4_000_000.0, Some(3_999_000.0), Some(4_001_000.0))
+    );
     assert_eq!(q.at, t0(), "exchange timestamp wins");
     let eth = md.quote("ETHTRY").unwrap();
     assert_eq!((eth.bid, eth.ask), (None, None), "crossed book is ignored");
@@ -292,30 +377,61 @@ async fn json_ticker_writes_quotes_and_aggregates_bars_per_bucket() {
     // Second poll in the same 60 s bucket: one bar, open kept, close/high updated.
     w.clock.advance(Duration::seconds(10));
     feed.poll(&md).await.unwrap();
-    let bars = md.bars("BTCTRY", t0() - Duration::hours(1), t0() + Duration::hours(1));
+    let bars = md.bars(
+        "BTCTRY",
+        t0() - Duration::hours(1),
+        t0() + Duration::hours(1),
+    );
     assert_eq!(bars.len(), 1);
-    assert_eq!((bars[0].open, bars[0].high, bars[0].low, bars[0].close), (4_000_000.0, 4_012_000.5, 4_000_000.0, 4_012_000.5));
+    assert_eq!(
+        (bars[0].open, bars[0].high, bars[0].low, bars[0].close),
+        (4_000_000.0, 4_012_000.5, 4_000_000.0, 4_012_000.5)
+    );
     assert_eq!(bars[0].volume, 12.9);
 
     let req = &w.http.requests()[0];
-    assert!(req.headers.contains(&("X-Api-Key".to_string(), "secret-token".to_string())));
+    assert!(req
+        .headers
+        .contains(&("X-Api-Key".to_string(), "secret-token".to_string())));
 }
 
 #[tokio::test]
 async fn json_ticker_tolerates_partial_failure_but_not_total_failure() {
     let w = World::new();
     w.push("https://example.org/t/btc", "ticker_btc_1.json");
-    w.http.push("https://example.org/t/eth", HttpResponse { status: 500, body: "boom".into(), headers: Default::default() });
+    w.http.push(
+        "https://example.org/t/eth",
+        HttpResponse {
+            status: 500,
+            body: "boom".into(),
+            headers: Default::default(),
+        },
+    );
     // Second round: both bad (no positive price, then garbage).
-    w.http.push("https://example.org/t/btc", HttpResponse::ok(r#"{"result": {"last": "-1"}}"#));
-    w.http.push("https://example.org/t/eth", HttpResponse::ok("<html>"));
+    w.http.push(
+        "https://example.org/t/btc",
+        HttpResponse::ok(r#"{"result": {"last": "-1"}}"#),
+    );
+    w.http
+        .push("https://example.org/t/eth", HttpResponse::ok("<html>"));
     let md = InMemoryMarketData::new();
     let feed = w.feed(TICKER);
 
-    assert_eq!(feed.poll(&md).await.unwrap(), 2, "one symbol failed, the other counted");
-    assert!(md.quote("ETHTRY").is_none(), "no quote is invented for a failed symbol");
+    assert_eq!(
+        feed.poll(&md).await.unwrap(),
+        2,
+        "one symbol failed, the other counted"
+    );
+    assert!(
+        md.quote("ETHTRY").is_none(),
+        "no quote is invented for a failed symbol"
+    );
 
     let e = format!("{:#}", feed.poll(&md).await.unwrap_err());
     assert!(e.contains("all 2 symbols failed"), "{e}");
-    assert_eq!(md.quote("BTCTRY").unwrap().last, 4_000_000.0, "last good quote is untouched");
+    assert_eq!(
+        md.quote("BTCTRY").unwrap().last,
+        4_000_000.0,
+        "last good quote is untouched"
+    );
 }

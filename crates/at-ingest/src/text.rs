@@ -13,7 +13,8 @@ pub const MAX_TITLE_CHARS: usize = 300;
 
 // The patterns are compile-time constants, so `expect` cannot fail on external input.
 static SCRIPT_STYLE_COMMENT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)<script\b.*?</script\s*>|<style\b.*?</style\s*>|<!--.*?-->").expect("static regex")
+    Regex::new(r"(?is)<script\b.*?</script\s*>|<style\b.*?</style\s*>|<!--.*?-->")
+        .expect("static regex")
 });
 static BLOCK_TAG: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)</?(?:br|p|div|li|ul|ol|tr|td|th|h[1-6]|blockquote|table|section|article|hr|pre)\b[^>]*>")
@@ -22,7 +23,8 @@ static BLOCK_TAG: LazyLock<Regex> = LazyLock::new(|| {
 static ANY_TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"</?[A-Za-z!][^>]*>").expect("static regex"));
 static ENTITY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});").expect("static regex")
+    Regex::new(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+        .expect("static regex")
 });
 
 const NAMED_ENTITIES: &[(&str, char)] = &[
@@ -59,13 +61,17 @@ fn decode_entities(s: &str) -> String {
     ENTITY
         .replace_all(s, |caps: &Captures| {
             let body = &caps[1];
-            let decoded = if let Some(hex) = body.strip_prefix("#x").or_else(|| body.strip_prefix("#X")) {
-                u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
-            } else if let Some(dec) = body.strip_prefix('#') {
-                dec.parse::<u32>().ok().and_then(char::from_u32)
-            } else {
-                NAMED_ENTITIES.iter().find(|(n, _)| *n == body).map(|(_, c)| *c)
-            };
+            let decoded =
+                if let Some(hex) = body.strip_prefix("#x").or_else(|| body.strip_prefix("#X")) {
+                    u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+                } else if let Some(dec) = body.strip_prefix('#') {
+                    dec.parse::<u32>().ok().and_then(char::from_u32)
+                } else {
+                    NAMED_ENTITIES
+                        .iter()
+                        .find(|(n, _)| *n == body)
+                        .map(|(_, c)| *c)
+                };
             match decoded {
                 Some(c) => c.to_string(),
                 None => caps[0].to_string(),
@@ -84,7 +90,10 @@ pub fn clean(input: &str, max_chars: usize) -> String {
     let s = decode_entities(&s);
     let filtered: String = s
         .chars()
-        .filter(|c| c.is_whitespace() || !(c.is_control() || matches!(c, '\u{200b}' | '\u{feff}' | '\u{2060}')))
+        .filter(|c| {
+            c.is_whitespace()
+                || !(c.is_control() || matches!(c, '\u{200b}' | '\u{feff}' | '\u{2060}'))
+        })
         .collect();
     let collapsed = filtered.split_whitespace().collect::<Vec<_>>().join(" ");
     truncate_chars(&collapsed, max_chars).trim_end().to_string()
@@ -158,7 +167,9 @@ impl TimeFormat {
         match self {
             TimeFormat::Rfc3339 => {
                 let s = v.as_str()?;
-                DateTime::parse_from_rfc3339(s.trim()).ok().map(|d| d.with_timezone(&Utc))
+                DateTime::parse_from_rfc3339(s.trim())
+                    .ok()
+                    .map(|d| d.with_timezone(&Utc))
             }
             TimeFormat::UnixSeconds => unix_to_ts(number_of(v)?, 1_000.0),
             TimeFormat::UnixMillis => unix_to_ts(number_of(v)?, 1.0),
@@ -243,7 +254,10 @@ mod tests {
 
     #[test]
     fn collapses_whitespace_and_removes_invisibles() {
-        assert_eq!(clean("a \n\t b\u{200b}c\u{0007}  d\u{00a0}e", 100), "a bc d e");
+        assert_eq!(
+            clean("a \n\t b\u{200b}c\u{0007}  d\u{00a0}e", 100),
+            "a bc d e"
+        );
     }
 
     #[test]
@@ -255,16 +269,25 @@ mod tests {
 
     #[test]
     fn url_encoding() {
-        assert_eq!(url_encode("cat:cs.CR AND all:ECDSA"), "cat%3Acs.CR%20AND%20all%3AECDSA");
+        assert_eq!(
+            url_encode("cat:cs.CR AND all:ECDSA"),
+            "cat%3Acs.CR%20AND%20all%3AECDSA"
+        );
         assert_eq!(url_encode("faiz kararı"), "faiz%20karar%C4%B1");
     }
 
     #[test]
     fn time_formats() {
-        let t = TimeFormat::Rfc3339.parse(&json!("2026-03-11T09:00:00+03:00")).unwrap();
+        let t = TimeFormat::Rfc3339
+            .parse(&json!("2026-03-11T09:00:00+03:00"))
+            .unwrap();
         assert_eq!(t.to_rfc3339(), "2026-03-11T06:00:00+00:00");
-        let s = TimeFormat::UnixSeconds.parse(&json!(1_773_219_600)).unwrap();
-        let ms = TimeFormat::UnixMillis.parse(&json!("1773219600000")).unwrap();
+        let s = TimeFormat::UnixSeconds
+            .parse(&json!(1_773_219_600))
+            .unwrap();
+        let ms = TimeFormat::UnixMillis
+            .parse(&json!("1773219600000"))
+            .unwrap();
         assert_eq!(s, ms);
         assert!(TimeFormat::Rfc3339.parse(&json!("yesterday")).is_none());
         assert!(TimeFormat::UnixSeconds.parse(&json!(f64::NAN)).is_none());
@@ -280,7 +303,10 @@ mod tests {
 
     #[test]
     fn redaction() {
-        assert_eq!(redact("GET /bot123:ABC/getUpdates", &["123:ABC"]), "GET /bot***/getUpdates");
+        assert_eq!(
+            redact("GET /bot123:ABC/getUpdates", &["123:ABC"]),
+            "GET /bot***/getUpdates"
+        );
         assert_eq!(redact("x", &[""]), "x");
     }
 }

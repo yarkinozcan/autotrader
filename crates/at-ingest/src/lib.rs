@@ -15,11 +15,13 @@ pub mod sources;
 pub mod text;
 
 pub use config::{
-    ArxivConfig, FeedConfig, GithubAdvisoriesConfig, IngestConfig, JsonApiConfig, JsonTickerConfig, QuoteTime,
-    RedditConfig, ReplayCsvConfig, ReplayJsonlConfig, RssConfig, SimSymbol, SimulatedConfig, SourceConfig,
-    TelegramBotConfig, TickerSymbol, XRecentSearchConfig,
+    ArxivConfig, FeedConfig, GithubAdvisoriesConfig, IngestConfig, JsonApiConfig, JsonTickerConfig,
+    QuoteTime, RedditConfig, ReplayCsvConfig, ReplayJsonlConfig, RssConfig, SimSymbol,
+    SimulatedConfig, SourceConfig, TelegramBotConfig, TickerSymbol, XRecentSearchConfig,
 };
-pub use factory::{build_feeds, build_feeds_with_env, build_sources, build_sources_with_env, EnvLookup};
+pub use factory::{
+    build_feeds, build_feeds_with_env, build_sources, build_sources_with_env, EnvLookup,
+};
 pub use feeds::{JsonTickerFeed, ReplayCsvFeed, SimulatedFeed};
 pub use runtime::IngestRuntime;
 pub use sources::{

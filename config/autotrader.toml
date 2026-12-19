@@ -1,0 +1,570 @@
+# autotrader: paper trading configuration. Run from the repository root:
+#   autotrader check-config -c config/autotrader.toml
+#   autotrader run -c config/autotrader.toml
+# Every section's keys are documented in config/examples/<section>.toml and crates/<crate>/README.md.
+# Secrets are never stored here: *_env keys name environment variables.
+#
+# BEFORE RELYING ON PAPER RESULTS
+#  - Replace FUND_MM / FUND_LTB with real TEFAS fund codes and give every asset a live price feed
+#    (the simulated feed below produces random prices and is only for smoke tests).
+#  - Verify every URL marked "VERIFY BEFORE USE" in [ingest].
+#  - Add this year's religious holidays and half days to [execution.calendar].
+
+graph_path = "config/graph.toml"
+
+# Tradeable universe. Base currency TRY. Symbols match at_core::testkit::sample_universe().
+# Fund codes FUND_MM / FUND_LTB are placeholders: replace with real TEFAS fund codes you hold.
+[universe]
+base_currency = "TRY"
+
+[[universe.assets]]
+symbol = "BTCTRY"
+class = "crypto"
+venue = "crypto"
+currency = "TRY"
+lot_size = 0.0001
+min_qty = 0.0001
+groups = ["crypto"]
+
+[[universe.assets]]
+symbol = "ETHTRY"
+class = "crypto"
+venue = "crypto"
+currency = "TRY"
+lot_size = 0.001
+min_qty = 0.001
+groups = ["crypto"]
+
+[[universe.assets]]
+symbol = "XAUTRY_G"
+name = "Gold, gram, TRY"
+class = "gold"
+venue = "gold_spot"
+currency = "TRY"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["gold"]
+safe_haven = true
+
+[[universe.assets]]
+symbol = "THYAO"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "airlines", "risk_on"]
+hedge_proxy = { symbol = "US100", beta = 0.5 }
+
+[[universe.assets]]
+symbol = "ASELS"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "defense"]
+
+[[universe.assets]]
+symbol = "TUPRS"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "energy"]
+
+[[universe.assets]]
+symbol = "AKBNK"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "banks", "rate_sensitive"]
+hedge_proxy = { symbol = "US100", beta = 0.4 }
+
+[[universe.assets]]
+symbol = "FUND_MM"
+name = "Money market fund (placeholder code)"
+class = "tefas_fund"
+venue = "tefas"
+currency = "TRY"
+groups = ["tefas", "money_market"]
+safe_haven = true
+
+[[universe.assets]]
+symbol = "FUND_LTB"
+name = "Long-term bond fund (placeholder code)"
+class = "tefas_fund"
+venue = "tefas"
+currency = "TRY"
+groups = ["tefas", "bonds", "rate_sensitive"]
+
+[[universe.assets]]
+symbol = "USDTRY"
+class = "fx"
+venue = "fx"
+currency = "TRY"
+groups = ["fx"]
+
+[[universe.assets]]
+symbol = "US100"
+name = "US tech index future proxy"
+class = "us_future"
+venue = "cme_globex"
+currency = "USD"
+lot_size = 0.1
+min_qty = 0.1
+groups = ["us_futures"]
+
+[ingest]
+max_body_chars = 4000          # cap on normalised item bodies
+seen_capacity = 10000          # per-source dedup memory (oldest keys evicted first)
+# max_item_age_secs = 86400    # drop items published longer ago than this (e.g. on first poll)
+user_agent = "autotrader-ingest/0.1 (paper trading research)"
+
+# ---------------------------------------------------------------------------------------
+# Sources
+# ---------------------------------------------------------------------------------------
+
+# Generic RSS/Atom. source_kind: official | news_wire | news | social | research | geopolitical
+[[ingest.sources]]
+type = "rss"
+id = "tcmb_press"
+source_kind = "official"
+poll_secs = 120
+enabled = true
+url = "https://www.tcmb.gov.tr/wps/wcm/connect/EN/TCMB+EN/Main+Menu/Announcements/Press+Releases/rss"  # VERIFY BEFORE USE: copy the feed URL from the TCMB site
+lang = "en"
+
+# arXiv Atom API: newest submissions matching the query.
+[[ingest.sources]]
+type = "arxiv"
+id = "arxiv_crypto"
+poll_secs = 900
+enabled = true
+search_query = "cat:cs.CR AND (all:ECDSA OR all:Shor OR all:\"post-quantum\")"
+max_results = 25
+
+# GitHub global security advisories (token optional, raises the rate limit).
+[[ingest.sources]]
+type = "github_advisories"
+id = "gh_advisories"
+poll_secs = 600
+enabled = false
+per_page = 30
+ecosystems = ["rust", "go"]
+keywords = ["ecdsa", "secp256k1", "signature", "bitcoin"]
+# token_env = "GITHUB_TOKEN"
+
+# Generic JSON poller, e.g. for KAP disclosures. The URL, auth and pointers below are
+# PLACEHOLDERS that show the mapping syntax; they are not a documented KAP endpoint.
+[[ingest.sources]]
+type = "json_api"
+id = "kap"
+source_kind = "official"
+poll_secs = 30
+enabled = false
+url = "https://example.invalid/kap/disclosures"   # VERIFY BEFORE USE
+# token_env = "KAP_TOKEN"
+# auth_header = "Authorization"                   # default
+# auth_prefix = "Bearer "                         # default
+items_pointer = "/disclosures"                    # "" = the document root is the array
+id_pointer = "/id"
+title_pointer = "/headline"
+body_pointer = "/text"
+time_pointer = "/publishedAt"
+time_format = "rfc3339"                           # rfc3339 | unix_seconds | unix_millis
+url_pointer = "/link"
+author_pointer = "/company"
+lang = "tr"
+
+# Generic JSON poller, e.g. for a market-news API (Finnhub-style). PLACEHOLDER shape.
+[[ingest.sources]]
+type = "json_api"
+id = "finnhub_news"
+source_kind = "news_wire"
+poll_secs = 60
+enabled = false
+url = "https://example.invalid/news?category=general"   # VERIFY BEFORE USE
+token_env = "FINNHUB_TOKEN"
+auth_header = "X-Finnhub-Token"                         # VERIFY BEFORE USE
+auth_prefix = ""
+items_pointer = ""
+id_pointer = "/id"
+title_pointer = "/headline"
+body_pointer = "/summary"
+time_pointer = "/datetime"
+time_format = "unix_seconds"
+url_pointer = "/url"
+lang = "en"
+
+# Telegram bot. Limit: a bot only sees channels/groups it has been added to.
+[[ingest.sources]]
+type = "telegram_bot"
+id = "tg"
+poll_secs = 15
+enabled = false
+token_env = "TELEGRAM_BOT_TOKEN"
+chat_allowlist = []        # empty = all chats the bot can see; else @usernames or numeric ids
+
+# X API v2 recent search (paid API access required). Emitted as `x_macro:<username>`.
+[[ingest.sources]]
+type = "x_recent_search"
+id = "x_macro"
+poll_secs = 60
+enabled = false
+query = "(TCMB OR \"faiz kararı\" OR \"policy rate\") -is:retweet"
+token_env = "X_BEARER_TOKEN"
+max_results = 20
+
+# Reddit. Emitted as `reddit_fin:<subreddit>`. Use a unique, descriptive User-Agent.
+[[ingest.sources]]
+type = "reddit"
+id = "reddit_fin"
+poll_secs = 60
+enabled = false
+subreddits = ["Turkey", "BorsaIstanbul"]
+limit = 25
+# user_agent = "autotrader-paper/0.1 by <your reddit username>"
+
+# Replays a recorded JSONL file against the (simulated) clock.
+# Line format: {"source_id","source_kind","at","title","body","url"?,"author"?,"lang"?}
+[[ingest.sources]]
+type = "replay_jsonl"
+id = "replay_news"
+poll_secs = 1
+enabled = false
+path = "data/replay/news.jsonl"
+
+# ---------------------------------------------------------------------------------------
+# Market feeds
+# ---------------------------------------------------------------------------------------
+
+# Deterministic seeded random walk for demos and soak tests.
+[[ingest.feeds]]
+type = "simulated"
+id = "sim"
+poll_secs = 60
+enabled = true
+seed = 42
+history_bars = 60
+half_spread_bps = 5.0
+symbols = [
+  { symbol = "BTCTRY",   start_price = 4000000.0, drift = 0.0, vol = 0.60 },
+  { symbol = "XAUTRY_G", start_price = 5500.0,    drift = 0.0, vol = 0.15 },
+  { symbol = "THYAO",    start_price = 300.0,     drift = 0.0, vol = 0.35 },
+  { symbol = "USDTRY",   start_price = 43.0,      drift = 0.1, vol = 0.10 },
+  { symbol = "US100",    start_price = 21000.0,   drift = 0.0, vol = 0.22 },
+]
+
+# CSV bar replay: symbol,start,open,high,low,close,volume (start = RFC 3339).
+[[ingest.feeds]]
+type = "replay_csv"
+id = "replay_bars"
+poll_secs = 1
+enabled = false
+path = "data/replay/bars.csv"
+half_spread_bps = 5.0
+quote_time = "poll"          # poll | bar_end
+# bar_secs = 3600            # default: inferred per symbol (minimum gap between bars).
+#                            # A bar is only visible once it has ended: no look-ahead.
+
+# Generic exchange ticker poller. PLACEHOLDER URLs and pointers: VERIFY BEFORE USE against
+# the exchange's public-API documentation. Writes a quote and an aggregated bar per poll.
+[[ingest.feeds]]
+type = "json_ticker"
+id = "exchange_ticker"
+poll_secs = 5
+enabled = false
+bar_secs = 60
+# token_env = "EXCHANGE_API_KEY"     # only if the endpoint needs auth
+symbols = [
+  { symbol = "BTCTRY", url = "https://example.invalid/ticker?pair=BTCTRY", price_pointer = "/data/last", bid_pointer = "/data/bid", ask_pointer = "/data/ask", volume_pointer = "/data/volume", time_pointer = "/data/timestamp", time_format = "unix_millis" },
+  { symbol = "ETHTRY", url = "https://example.invalid/ticker?pair=ETHTRY", price_pointer = "/data/last", bid_pointer = "/data/bid", ask_pointer = "/data/ask" },
+]
+
+[verify]
+# Events with no new activity for this long leave the active window (sliding).
+window_hours = 72
+# Cosine similarity needed to attach an item to an existing event. Measured: same-event
+# headlines 0.56-0.92, full articles 0.61-0.75, TR vs EN article of one story ~0.3;
+# unrelated headlines <=0.01, unrelated full articles <=0.17. See crates/at-verify/README.md.
+similarity_threshold = 0.25
+# Threshold for items with a denial cue. Cue words are stripped before embedding.
+denial_similarity_threshold = 0.25
+# Same source + similarity at or above this = exact repeat, dropped.
+repeat_similarity = 0.95
+# A can_confirm source needs at least this learned weight to confirm an event.
+confirm_min_weight = 0.85
+# Developing needs >= 2 independent groups and combined credibility at least this.
+developing_min_credibility = 0.6
+# Beta prior strength k: alpha = cred * k, beta = (1 - cred) * k.
+prior_strength = 20.0
+# Safety cap on simultaneously active events (least recently active evicted first).
+max_active_events = 5000
+# How long compact records of expired events stay available for record_outcome.
+archive_days = 30
+
+# Words/phrases (folded: case, diacritics, punctuation ignored) marking an official denial.
+# A trailing * makes a word a prefix match.
+denial_cues = [
+  "yalanla*", "asilsiz", "dogru degil", "iddialari reddetti", "iddiayi reddetti",
+  "denied", "denies", "deny", "no plans to", "not true", "false report", "fake",
+  "refuted", "baseless",
+]
+
+# Default credibility for sources missing from the registry. Unregistered sources never confirm.
+[verify.kind_defaults]
+official = 0.95
+news_wire = 0.85
+news = 0.6
+research = 0.7
+geopolitical = 0.6
+social = 0.3
+
+# Source registry. `id` matches an item's source_id exactly, or the part before ':'
+# ("x_macro:someone" falls back to "x_macro"). tier: official | primary_agency | secondary |
+# social | research. can_confirm requires tier official or primary_agency. Sources sharing a
+# syndication_group count as ONE independent source.
+[[verify.sources]]
+id = "tcmb_press"
+credibility = 0.99
+tier = "official"
+can_confirm = true
+
+[[verify.sources]]
+id = "kap"
+credibility = 0.98
+tier = "official"
+can_confirm = true
+
+[[verify.sources]]
+id = "reuters"
+credibility = 0.92
+tier = "primary_agency"
+syndication_group = "reuters_wire"
+can_confirm = true
+
+[[verify.sources]]
+id = "aa"
+credibility = 0.9
+tier = "primary_agency"
+can_confirm = true
+
+[[verify.sources]]
+id = "reuters_tr"
+credibility = 0.85
+tier = "secondary"
+syndication_group = "reuters_wire"
+
+[[verify.sources]]
+id = "bloomberght"
+credibility = 0.8
+tier = "secondary"
+
+[[verify.sources]]
+id = "x_macro"
+credibility = 0.4
+tier = "social"
+
+[[verify.sources]]
+id = "telegram"
+credibility = 0.3
+tier = "social"
+
+[[verify.sources]]
+id = "arxiv"
+credibility = 0.7
+tier = "research"
+
+[[verify.sources]]
+id = "github_advisories"
+credibility = 0.9
+tier = "research"
+
+# The bilingual concept lexicon is built in. To replace it, define [[verify.concepts]]
+# entries (this replaces the whole default list):
+# [[verify.concepts]]
+# name = "rate"
+# terms = ["faiz*", "rate", "rates", "interest*"]
+
+[reasoning]
+max_depth = 3                         # max edges per graph path
+decay = 0.6                           # per extra hop attenuation
+min_impact = 0.15                     # min |graph impact| for a candidate asset
+max_candidates = 6
+min_confidence = 0.35                 # final confidence needed to emit a signal
+reanalysis_credibility_delta = 0.15   # Corroborated updates re-run only if credibility rose this much
+default_daily_vol = 0.02              # used when < 5 daily returns are available
+vol_lookback_days = 30
+max_source_chars = 4000               # per-field cap on article text shown to models
+memo_retention_hours = 168
+
+[reasoning.llm]
+# "rule_based" = offline keyword rules (no API key, deterministic; crude). "anthropic" = Claude via the Messages API.
+provider = "rule_based"
+fast_model = "claude-haiku-5-5"       # triage
+deep_model = "claude-sonnet-5-5"      # specialists + devil's advocate
+api_key_env = "ANTHROPIC_API_KEY"     # name of the env var holding the key; never put the key here
+base_url = "https://api.anthropic.com"
+anthropic_version = "2023-06-01"
+max_tokens_fast = 1024
+max_tokens_deep = 2048
+max_calls_per_hour = 120              # budget; over budget events are skipped (fail closed). A full analysis uses 3 calls.
+
+[risk]
+# --- freshness ---------------------------------------------------------------------------
+max_signal_age_secs_urgent = 120
+max_signal_age_secs_normal = 1800
+max_quote_age_secs = 900             # while the venue is open
+max_closed_quote_age_secs = 432000   # closed venue: last quote is usable up to 5 days old
+max_clock_skew_secs = 60
+max_spread_fraction = 0.05           # (ask - bid) / mid above this = unreliable quote
+
+# --- portfolio limits --------------------------------------------------------------------
+max_position_weight = 0.25           # |post-trade position| / equity
+max_event_fraction = 0.15            # gross exposure attributed to one event / equity
+max_daily_turnover = 0.5             # per Istanbul day, fraction of equity
+max_orders_per_hour = 20
+cash_reserve_fraction = 0.02         # buys never consume the last 2% of equity in cash
+cooldown_hours = 24                  # no opposite trade on a symbol within this window unless Confirmed
+
+# --- rotation / hedging ------------------------------------------------------------------
+rotation_delay_secs = 30             # minimum wait; at-exec also gates Rotate on the Reduce fills
+allow_short_hedges = false           # hedges create short positions: off by default
+hedge_ratio = 1.0                    # x beta x reduced notional
+
+# --- price protection and expiry ---------------------------------------------------------
+band_urgent = 0.03
+band_normal = 0.01
+# Reduce/Unwind intents scheduled for a closed market's next open use this WIDE band so they survive an
+# opening gap. Risk-adding legs keep the tight bands above. TEFAS intents carry no limit at all (next-NAV fills).
+band_scheduled_reduce = 0.10
+ttl_urgent_secs = 1800
+ttl_normal_secs = 86400
+ttl_scheduled_secs = 86400           # counted from not_before
+max_schedule_days = 10
+
+# --- circuit breakers (Istanbul days, weeks start on Monday) -----------------------------
+max_daily_drawdown = 0.03
+max_weekly_drawdown = 0.07
+breaker_mode = "reduce_only"         # or "halted"
+auto_resume = false                  # true: a daily trip clears at the next day, a weekly trip at the next week
+
+# TEFAS publishes one NAV per day, so it needs a long window.
+# (NOT a default: without this, TEFAS signals are rejected as stale after 15 minutes.)
+[risk.max_quote_age_secs_by_venue]
+tefas = 129600                       # 36 h
+
+# Gross exposure per asset group / equity.
+[risk.max_group_weight]
+crypto = 0.30
+bist = 0.60
+
+# --- event-state policy ------------------------------------------------------------------
+# Caps must be ordered rumor <= developing <= confirmed (min_confidence the other way round).
+[risk.state.rumor]
+min_confidence = 0.6
+max_reduce_fraction = 0.30
+allow_increase = false
+max_increase_weight = 0.0
+
+[risk.state.developing]
+min_confidence = 0.5
+max_reduce_fraction = 0.60
+allow_increase = true
+max_increase_weight = 0.03
+
+[risk.state.confirmed]
+min_confidence = 0.4
+max_reduce_fraction = 1.00
+allow_increase = true
+max_increase_weight = 0.08
+
+# --- rotation of reduction proceeds (Developing or Confirmed bearish signals only) -------
+# Keys: technology, monetary_policy, geopolitical, political, regulatory, corporate, macro, other.
+# Fractions of one catalyst's list must sum to <= 1. Symbols must exist in the universe (checked at start-up).
+# NOT a default (the default map is empty).
+[risk.rotation]
+geopolitical    = [{ symbol = "XAUTRY_G", fraction = 0.5 }]
+technology      = [{ symbol = "XAUTRY_G", fraction = 0.5 }]
+monetary_policy = [{ symbol = "FUND_MM",  fraction = 1.0 }]
+
+[execution]
+# "paper" (default). "live" additionally requires the env var AUTOTRADER_LIVE_ACK=I_ACCEPT_REAL_MONEY_RISK
+# and a live broker adapter, which does not exist yet; live adapters are refused in paper mode.
+mode = "paper"
+# Ledger starting cash (base currency). MUST equal [execution.paper].starting_cash or
+# reconciliation reports a cash mismatch.
+starting_cash = 1000000.0
+# Normal-urgency orders above this notional (base currency) are split into TWAP slices.
+twap_threshold = 250000.0
+twap_slices = 5            # 1 disables TWAP
+twap_interval_secs = 300
+# Broker call retries after the first failure (total attempts = 1 + max_retries), then the intent is Failed.
+max_retries = 3
+retry_backoff_ms = 250     # doubled per retry, capped at 30 s; 0 = no sleeping (tests)
+qty_tolerance = 1e-9       # reconciliation tolerances
+cash_tolerance = 0.01
+
+[execution.calendar]
+# Fixed-date Turkish public holidays for 2026-2027 (these are also the built-in defaults).
+# Setting this key REPLACES the defaults, so keep these entries when you add more.
+bist_holidays = [
+  "2026-01-01", "2026-04-23", "2026-05-01", "2026-05-19", "2026-07-15", "2026-08-30", "2026-10-29",
+  "2027-01-01", "2027-04-23", "2027-05-01", "2027-05-19", "2027-07-15", "2027-08-30", "2027-10-29",
+  # Religious holidays (Ramazan Bayrami, Kurban Bayrami, including the eve half-days) move every
+  # year and are deliberately NOT listed. Copy the exact dates from the official Borsa Istanbul
+  # market calendar, e.g.:
+  # "YYYY-MM-DD",   # Ramazan Bayrami days
+  # "YYYY-MM-DD",   # Kurban Bayrami days
+]
+# BIST half days (session closes 13:00): copy from the official Borsa Istanbul calendar.
+half_days = [
+  # "YYYY-MM-DD",
+]
+# TEFAS order cut-off, Istanbul time. Orders after it are scheduled to the next business day and
+# fund orders fill at the next NAV.
+tefas_cutoff = "13:30"
+
+[execution.paper]
+starting_cash = 1000000.0
+default_fee_bps = 10.0
+half_spread_bps = 5.0          # used only when a quote has no bid/ask
+slippage_bps = 5.0
+urgent_extra_slippage_bps = 10.0  # added for IOC (urgent) orders
+max_quote_age_secs = 900       # stale quotes are not filled against (TEFAS NAV exempt)
+
+[execution.paper.fee_bps]
+bist = 10.0
+tefas = 0.0
+crypto = 20.0
+gold_spot = 15.0
+cme_globex = 2.0
+fx = 5.0
+
+[platform]
+data_dir = "data"                  # journal database and the KILL file live here
+# journal_path = "data/journal.sqlite"
+tick_interval_secs = 5             # live loop housekeeping pace; /health fails after 3x this
+reconcile_secs = 300               # ledger vs broker; mismatch -> Critical alert + reduce-only
+snapshot_secs = 60                 # minimum spacing of journaled portfolio snapshots
+ops_bind = "127.0.0.1:9184"        # keep on loopback; non-loopback requires ops_token_env
+# ops_token_env = "AUTOTRADER_OPS_TOKEN"
+channel_capacity = 1024
+stage_timeout_secs = 120           # per verifier / reasoner / executor call
+alert_after_failures = 5           # consecutive task failures before the supervisor alerts
+backoff_initial_secs = 1
+backoff_max_secs = 300
+alert_rate_limit_secs = 300        # identical alerts are suppressed for this long
+notify_timeout_secs = 10
+
+[platform.notifiers.log]
+enabled = true
+min_severity = "info"              # info | warning | critical
+
+[platform.notifiers.telegram]
+enabled = false
+min_severity = "warning"
+token_env = "TELEGRAM_BOT_TOKEN"
+chat_id_env = "TELEGRAM_CHAT_ID"
+
+[platform.notifiers.webhook]
+enabled = false
+min_severity = "critical"
+url_env = "ALERT_WEBHOOK_URL"
+# bearer_token_env = "ALERT_WEBHOOK_TOKEN"

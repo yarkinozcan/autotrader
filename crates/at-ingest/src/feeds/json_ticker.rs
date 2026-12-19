@@ -31,20 +31,44 @@ pub struct JsonTickerFeed {
 }
 
 fn check_pointer(sym: &str, name: &str, p: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(p.is_empty() || p.starts_with('/'), "json_ticker {sym}: {name} must be empty or start with '/'");
+    anyhow::ensure!(
+        p.is_empty() || p.starts_with('/'),
+        "json_ticker {sym}: {name} must be empty or start with '/'"
+    );
     Ok(())
 }
 
 impl JsonTickerFeed {
     /// `token` is the already-resolved secret (from `token_env`), if any.
-    pub fn new(cfg: &JsonTickerConfig, token: Option<String>, rt: &IngestRuntime) -> anyhow::Result<Self> {
-        anyhow::ensure!(!cfg.symbols.is_empty(), "json_ticker '{}': no symbols", cfg.id);
+    pub fn new(
+        cfg: &JsonTickerConfig,
+        token: Option<String>,
+        rt: &IngestRuntime,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            !cfg.symbols.is_empty(),
+            "json_ticker '{}': no symbols",
+            cfg.id
+        );
         let bar_secs = i64::try_from(cfg.bar_secs.unwrap_or(cfg.poll_secs))?;
-        anyhow::ensure!(bar_secs > 0, "json_ticker '{}': bar_secs must be > 0", cfg.id);
+        anyhow::ensure!(
+            bar_secs > 0,
+            "json_ticker '{}': bar_secs must be > 0",
+            cfg.id
+        );
         let mut names = std::collections::BTreeSet::new();
         for s in &cfg.symbols {
-            anyhow::ensure!(names.insert(s.symbol.as_str()), "json_ticker '{}': duplicate symbol {}", cfg.id, s.symbol);
-            anyhow::ensure!(!s.url.trim().is_empty(), "json_ticker {}: url is empty", s.symbol);
+            anyhow::ensure!(
+                names.insert(s.symbol.as_str()),
+                "json_ticker '{}': duplicate symbol {}",
+                cfg.id,
+                s.symbol
+            );
+            anyhow::ensure!(
+                !s.url.trim().is_empty(),
+                "json_ticker {}: url is empty",
+                s.symbol
+            );
             check_pointer(&s.symbol, "price_pointer", &s.price_pointer)?;
             for (n, p) in [
                 ("bid_pointer", &s.bid_pointer),
@@ -57,7 +81,11 @@ impl JsonTickerFeed {
                 }
             }
         }
-        let mut headers: Vec<(String, String)> = cfg.headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut headers: Vec<(String, String)> = cfg
+            .headers
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         if let Some(t) = &token {
             headers.push((cfg.auth_header.clone(), format!("{}{}", cfg.auth_prefix, t)));
         }
@@ -74,17 +102,30 @@ impl JsonTickerFeed {
         })
     }
 
-    async fn poll_symbol(&self, ts: &TickerSymbol, sink: &InMemoryMarketData) -> anyhow::Result<usize> {
+    async fn poll_symbol(
+        &self,
+        ts: &TickerSymbol,
+        sink: &InMemoryMarketData,
+    ) -> anyhow::Result<usize> {
         let label = format!("{}/{}", self.id, ts.symbol);
         let secrets: Vec<&str> = self.token.iter().map(String::as_str).collect();
         let body = get_ok(self.http.as_ref(), &label, &ts.url, &self.headers, &secrets).await?;
-        let json: serde_json::Value =
-            serde_json::from_str(&body).map_err(|e| anyhow::anyhow!("{label}: response is not valid JSON: {e}"))?;
-        let num = |p: &Option<String>| p.as_deref().and_then(|p| pointer(&json, p)).and_then(scalar_f64);
+        let json: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|e| anyhow::anyhow!("{label}: response is not valid JSON: {e}"))?;
+        let num = |p: &Option<String>| {
+            p.as_deref()
+                .and_then(|p| pointer(&json, p))
+                .and_then(scalar_f64)
+        };
         let price = pointer(&json, &ts.price_pointer)
             .and_then(scalar_f64)
             .filter(|p| *p > 0.0)
-            .ok_or_else(|| anyhow::anyhow!("{label}: price_pointer {:?} gave no positive number", ts.price_pointer))?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{label}: price_pointer {:?} gave no positive number",
+                    ts.price_pointer
+                )
+            })?;
         let now = self.clock.now();
         let at = ts
             .time_pointer
@@ -93,7 +134,7 @@ impl JsonTickerFeed {
             .and_then(|v| ts.time_format.parse(v))
             .unwrap_or(now)
             .min(now); // never stamp a quote later than the clock
-        // A crossed or non-positive book is untrustworthy: fall back to last-only.
+                       // A crossed or non-positive book is untrustworthy: fall back to last-only.
         let (bid, ask) = match (num(&ts.bid_pointer), num(&ts.ask_pointer)) {
             (Some(b), Some(a)) if b > 0.0 && a >= b => (Some(b), Some(a)),
             (None, None) => (None, None),
@@ -115,13 +156,27 @@ impl JsonTickerFeed {
                     volume,
                     ..b.clone()
                 },
-                _ => Bar { symbol: ts.symbol.clone(), start, open: price, high: price, low: price, close: price, volume },
+                _ => Bar {
+                    symbol: ts.symbol.clone(),
+                    start,
+                    open: price,
+                    high: price,
+                    low: price,
+                    close: price,
+                    volume,
+                },
             };
             bars.insert(ts.symbol.clone(), bar.clone());
             bar
         };
         sink.push_bar(bar);
-        sink.update_quote(Quote { symbol: ts.symbol.clone(), bid, ask, last: price, at });
+        sink.update_quote(Quote {
+            symbol: ts.symbol.clone(),
+            bid,
+            ask,
+            last: price,
+            at,
+        });
         Ok(2)
     }
 }
@@ -152,7 +207,9 @@ impl MarketFeed for JsonTickerFeed {
             }
         }
         match first_err {
-            Some(e) if failures == self.symbols.len() => Err(e.context(format!("{}: all {failures} symbols failed", self.id))),
+            Some(e) if failures == self.symbols.len() => {
+                Err(e.context(format!("{}: all {failures} symbols failed", self.id)))
+            }
             _ => Ok(written),
         }
     }

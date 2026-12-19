@@ -17,16 +17,25 @@ pub async fn get_ok(
     headers: &[(String, String)],
     secrets: &[&str],
 ) -> anyhow::Result<String> {
-    let resp = http
-        .get(url, headers)
-        .await
-        .map_err(|e| anyhow::anyhow!("{label}: request failed: {}", text::redact(&format!("{e:#}"), secrets)))?;
+    let resp = http.get(url, headers).await.map_err(|e| {
+        anyhow::anyhow!(
+            "{label}: request failed: {}",
+            text::redact(&format!("{e:#}"), secrets)
+        )
+    })?;
     if !resp.is_success() {
         let snippet = text::truncate_chars(&resp.body, 200).replace(['\n', '\r'], " ");
-        anyhow::bail!("{label}: HTTP {} from upstream: {}", resp.status, text::redact(&snippet, secrets));
+        anyhow::bail!(
+            "{label}: HTTP {} from upstream: {}",
+            resp.status,
+            text::redact(&snippet, secrets)
+        );
     }
     if resp.body.len() > MAX_RESPONSE_BYTES {
-        anyhow::bail!("{label}: response of {} bytes exceeds the {MAX_RESPONSE_BYTES} byte limit", resp.body.len());
+        anyhow::bail!(
+            "{label}: response of {} bytes exceeds the {MAX_RESPONSE_BYTES} byte limit",
+            resp.body.len()
+        );
     }
     Ok(resp.body)
 }

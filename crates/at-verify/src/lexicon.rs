@@ -14,7 +14,7 @@ use crate::text::{Phrase, PhraseSet};
 pub struct Concept {
     /// Feature name, e.g. `"hike"`.
     pub name: String,
-    /// Words or phrases, e.g. `["artir*", "hike*", "raise*"]`.
+    /// Words or phrases, e.g. `["artir*", "artirim*", "hike*", "raise*"]`.
     pub terms: Vec<String>,
 }
 

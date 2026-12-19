@@ -300,7 +300,9 @@ impl PortfolioSnapshot {
     }
 
     pub fn exposure_for_event(&self, event_id: Id) -> impl Iterator<Item = &EventExposure> {
-        self.event_exposure.iter().filter(move |e| e.event_id == event_id)
+        self.event_exposure
+            .iter()
+            .filter(move |e| e.event_id == event_id)
     }
 }
 
@@ -435,7 +437,10 @@ impl OrderStatus {
     pub fn is_terminal(self) -> bool {
         matches!(
             self,
-            OrderStatus::Filled | OrderStatus::Cancelled | OrderStatus::Rejected | OrderStatus::Expired
+            OrderStatus::Filled
+                | OrderStatus::Cancelled
+                | OrderStatus::Rejected
+                | OrderStatus::Expired
         )
     }
 }
@@ -567,7 +572,12 @@ pub struct Alert {
 }
 
 impl Alert {
-    pub fn new(at: Timestamp, severity: Severity, source: &str, message: impl Into<String>) -> Self {
+    pub fn new(
+        at: Timestamp,
+        severity: Severity,
+        source: &str,
+        message: impl Into<String>,
+    ) -> Self {
         Alert {
             id: new_id(),
             at,
@@ -636,13 +646,21 @@ impl PipelineMessage {
 
     pub fn trace_keys(&self) -> TraceKeys {
         match self {
-            PipelineMessage::RawItem(m) => TraceKeys { id: m.id, aliases: vec![], parents: vec![] },
+            PipelineMessage::RawItem(m) => TraceKeys {
+                id: m.id,
+                aliases: vec![],
+                parents: vec![],
+            },
             PipelineMessage::EventUpdate(m) => TraceKeys {
                 id: m.id,
                 aliases: vec![m.event.id],
                 parents: vec![m.trigger_item.id],
             },
-            PipelineMessage::Signal(m) => TraceKeys { id: m.id, aliases: vec![], parents: vec![m.event_id] },
+            PipelineMessage::Signal(m) => TraceKeys {
+                id: m.id,
+                aliases: vec![],
+                parents: vec![m.event_id],
+            },
             PipelineMessage::RiskDecision(m) => TraceKeys {
                 id: m.id,
                 aliases: m.intents.iter().map(|i| i.id).collect(),
@@ -652,10 +670,26 @@ impl PipelineMessage {
                     (None, None) => vec![],
                 },
             },
-            PipelineMessage::Order(m) => TraceKeys { id: m.id, aliases: vec![], parents: vec![m.intent_id] },
-            PipelineMessage::Fill(m) => TraceKeys { id: m.id, aliases: vec![], parents: vec![m.order_id] },
-            PipelineMessage::Alert(m) => TraceKeys { id: m.id, aliases: vec![], parents: m.related_ids.clone() },
-            PipelineMessage::Snapshot(_) => TraceKeys { id: new_id(), aliases: vec![], parents: vec![] },
+            PipelineMessage::Order(m) => TraceKeys {
+                id: m.id,
+                aliases: vec![],
+                parents: vec![m.intent_id],
+            },
+            PipelineMessage::Fill(m) => TraceKeys {
+                id: m.id,
+                aliases: vec![],
+                parents: vec![m.order_id],
+            },
+            PipelineMessage::Alert(m) => TraceKeys {
+                id: m.id,
+                aliases: vec![],
+                parents: m.related_ids.clone(),
+            },
+            PipelineMessage::Snapshot(_) => TraceKeys {
+                id: new_id(),
+                aliases: vec![],
+                parents: vec![],
+            },
         }
     }
 }

@@ -72,16 +72,17 @@ SHOCKS = [
     ("BTCTRY", ts(2026, 11, 5, 9), 4, math.log(1.04)),
     ("ETHTRY", ts(2026, 11, 5, 9), 4, math.log(1.05)),
     ("XAUTRY_G", ts(2026, 11, 5, 9), 4, math.log(0.992)),
-    # C. weekend conflict: crypto reacts at once, the rest gap at their next open
+    # C. weekend conflict at Sat 10:00 UTC: crypto reacts at once; closed markets accumulate the
+    #    move and gap at their next open (gold/FX Sun 22:00, CME Sun 23:00, BIST Mon 07:00).
     ("BTCTRY", ts(2026, 11, 7, 10), 3, math.log(0.97)),
     ("ETHTRY", ts(2026, 11, 7, 10), 3, math.log(0.96)),
-    ("XAUTRY_G", ts(2026, 11, 8, 22), 1, math.log(1.025)),
-    ("USDTRY", ts(2026, 11, 8, 22), 1, math.log(1.005)),
-    ("US100", ts(2026, 11, 8, 23), 1, math.log(0.985)),
-    ("THYAO", ts(2026, 11, 9, 7), 1, math.log(0.94)),
-    ("ASELS", ts(2026, 11, 9, 7), 1, math.log(1.05)),
-    ("TUPRS", ts(2026, 11, 9, 7), 1, math.log(1.02)),
-    ("AKBNK", ts(2026, 11, 9, 7), 1, math.log(0.97)),
+    ("XAUTRY_G", ts(2026, 11, 7, 10), 1, math.log(1.025)),
+    ("USDTRY", ts(2026, 11, 7, 10), 1, math.log(1.005)),
+    ("US100", ts(2026, 11, 7, 10), 1, math.log(0.985)),
+    ("THYAO", ts(2026, 11, 7, 10), 1, math.log(0.94)),
+    ("ASELS", ts(2026, 11, 7, 10), 1, math.log(1.05)),
+    ("TUPRS", ts(2026, 11, 7, 10), 1, math.log(1.02)),
+    ("AKBNK", ts(2026, 11, 7, 10), 1, math.log(0.97)),
 ]
 DRIFT_PER_HOUR = {"FUND_MM": math.log(1.0015) / 24}  # money market accrual
 
@@ -99,18 +100,18 @@ def bars():
     logp = {s: math.log(p) for s, p in BASE.items()}
     rows = []
     t = START
-    pending = {s: 0.0 for s in BASE}  # moves accrued while the venue was closed
+    gap = {s: 0.0 for s in BASE}  # moves accrued while the venue was closed
     while t <= END:
         for sym in sorted(BASE):
             noise = rng.gauss(0, HOURLY_VOL[sym])
-            open_now = is_open(VENUE[sym], t)
-            # Closed markets accumulate news shocks and drift, not trading noise.
-            pending[sym] += (noise if open_now else 0.0) + shock_at(sym, t) + DRIFT_PER_HOUR.get(sym, 0.0)
-            if not open_now:
+            move = shock_at(sym, t) + DRIFT_PER_HOUR.get(sym, 0.0)
+            if not is_open(VENUE[sym], t):
+                # Closed markets accumulate news and drift, and gap at the next open.
+                gap[sym] += move
                 continue
-            o = math.exp(logp[sym])
-            logp[sym] += pending[sym]
-            pending[sym] = 0.0
+            o = math.exp(logp[sym] + gap[sym])
+            gap[sym] = 0.0
+            logp[sym] = math.log(o) + noise + move
             c = math.exp(logp[sym])
             wig = abs(rng.gauss(0, HOURLY_VOL[sym] / 2))
             rows.append([sym, t.strftime("%Y-%m-%dT%H:%M:%SZ"), f"{o:.6f}", f"{max(o, c) * (1 + wig):.6f}",

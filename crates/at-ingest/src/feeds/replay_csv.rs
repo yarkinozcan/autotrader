@@ -65,7 +65,10 @@ impl ReplayCsvFeed {
     ) -> anyhow::Result<Self> {
         check_spread(id, half_spread_bps)?;
         if let Some(b) = bar_secs {
-            anyhow::ensure!(b > 0 && i64::try_from(b).is_ok(), "replay_csv '{id}': bar_secs must be > 0");
+            anyhow::ensure!(
+                b > 0 && i64::try_from(b).is_ok(),
+                "replay_csv '{id}': bar_secs must be > 0"
+            );
         }
         let mut all = Vec::new();
         for (n, line) in content.lines().enumerate() {
@@ -73,7 +76,10 @@ impl ReplayCsvFeed {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let f: Vec<&str> = line.split(',').map(|c| c.trim().trim_matches('"').trim()).collect();
+            let f: Vec<&str> = line
+                .split(',')
+                .map(|c| c.trim().trim_matches('"').trim())
+                .collect();
             if all.is_empty() && f.first().is_some_and(|h| h.eq_ignore_ascii_case("symbol")) {
                 continue;
             }
@@ -83,7 +89,10 @@ impl ReplayCsvFeed {
         for bar in all {
             symbols
                 .entry(bar.symbol.clone())
-                .or_insert_with(|| SymbolBars { bars: Vec::new(), duration: ChronoDuration::zero() })
+                .or_insert_with(|| SymbolBars {
+                    bars: Vec::new(),
+                    duration: ChronoDuration::zero(),
+                })
                 .bars
                 .push(bar);
         }
@@ -120,7 +129,15 @@ impl ReplayCsvFeed {
     pub fn from_config(cfg: &ReplayCsvConfig, rt: &IngestRuntime) -> anyhow::Result<Self> {
         let content = std::fs::read_to_string(&cfg.path)
             .with_context(|| format!("replay_csv '{}': cannot read {}", cfg.id, cfg.path))?;
-        Self::from_csv(&cfg.id, cfg.poll_secs, &content, cfg.half_spread_bps, cfg.quote_time, cfg.bar_secs, rt)
+        Self::from_csv(
+            &cfg.id,
+            cfg.poll_secs,
+            &content,
+            cfg.half_spread_bps,
+            cfg.quote_time,
+            cfg.bar_secs,
+            rt,
+        )
     }
 
     /// Total bars loaded.
@@ -140,22 +157,47 @@ impl ReplayCsvFeed {
 }
 
 fn parse_row(f: &[&str]) -> anyhow::Result<Bar> {
-    anyhow::ensure!(f.len() == 7, "expected 7 columns (symbol,start,open,high,low,close,volume), got {}", f.len());
+    anyhow::ensure!(
+        f.len() == 7,
+        "expected 7 columns (symbol,start,open,high,low,close,volume), got {}",
+        f.len()
+    );
     anyhow::ensure!(!f[0].is_empty(), "empty symbol");
-    let start = DateTime::parse_from_rfc3339(f[1]).with_context(|| format!("bad start time {:?}", f[1]))?.to_utc();
+    let start = DateTime::parse_from_rfc3339(f[1])
+        .with_context(|| format!("bad start time {:?}", f[1]))?
+        .to_utc();
     let num = |i: usize, name: &str| -> anyhow::Result<f64> {
-        let v: f64 = f[i].parse().with_context(|| format!("bad {name} {:?}", f[i]))?;
+        let v: f64 = f[i]
+            .parse()
+            .with_context(|| format!("bad {name} {:?}", f[i]))?;
         anyhow::ensure!(v.is_finite(), "{name} is not finite");
         Ok(v)
     };
-    let (open, high, low, close, volume) = (num(2, "open")?, num(3, "high")?, num(4, "low")?, num(5, "close")?, num(6, "volume")?);
-    anyhow::ensure!(open > 0.0 && high > 0.0 && low > 0.0 && close > 0.0, "prices must be > 0");
+    let (open, high, low, close, volume) = (
+        num(2, "open")?,
+        num(3, "high")?,
+        num(4, "low")?,
+        num(5, "close")?,
+        num(6, "volume")?,
+    );
+    anyhow::ensure!(
+        open > 0.0 && high > 0.0 && low > 0.0 && close > 0.0,
+        "prices must be > 0"
+    );
     anyhow::ensure!(
         low <= open && low <= close && high >= open && high >= close && low <= high,
         "inconsistent OHLC (need low <= open,close <= high)"
     );
     anyhow::ensure!(volume >= 0.0, "volume must be >= 0");
-    Ok(Bar { symbol: f[0].to_string(), start, open, high, low, close, volume })
+    Ok(Bar {
+        symbol: f[0].to_string(),
+        start,
+        open,
+        high,
+        low,
+        close,
+        volume,
+    })
 }
 
 #[async_trait]
@@ -186,9 +228,15 @@ impl MarketFeed for ReplayCsvFeed {
             // Best price knowable at `now`: the open of the bar in progress, else the last close.
             let known: Option<(f64, Timestamp)> = match sb.bars.get(st.next) {
                 Some(cur) if cur.start <= now => Some((cur.open, cur.start)),
-                _ => st.next.checked_sub(1).and_then(|i| sb.bars.get(i)).map(|b| (b.close, b.start + sb.duration)),
+                _ => st
+                    .next
+                    .checked_sub(1)
+                    .and_then(|i| sb.bars.get(i))
+                    .map(|b| (b.close, b.start + sb.duration)),
             };
-            let Some((price, known_at)) = known else { continue };
+            let Some((price, known_at)) = known else {
+                continue;
+            };
             let (write, at) = match self.quote_time {
                 QuoteTime::Poll => (true, now),
                 QuoteTime::BarEnd => (st.last_quote != Some((price, known_at)), known_at),

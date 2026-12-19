@@ -15,7 +15,11 @@ impl SeenSet {
     /// New set holding at most `capacity` keys (minimum 1).
     pub fn new(capacity: usize) -> Self {
         let capacity = capacity.max(1);
-        SeenSet { capacity, keys: HashSet::new(), order: VecDeque::new() }
+        SeenSet {
+            capacity,
+            keys: HashSet::new(),
+            order: VecDeque::new(),
+        }
     }
 
     /// Record `key`. Returns `true` if it was new, `false` if already present.

@@ -38,7 +38,9 @@ impl From<&PlatformConfig> for SupervisorConfig {
 pub fn backoff_delay(cfg: &SupervisorConfig, consecutive_failures: u32) -> Duration {
     let exp = consecutive_failures.saturating_sub(1).min(32);
     let factor = 1u32.checked_shl(exp).unwrap_or(u32::MAX);
-    cfg.initial_backoff.saturating_mul(factor).min(cfg.max_backoff)
+    cfg.initial_backoff
+        .saturating_mul(factor)
+        .min(cfg.max_backoff)
 }
 
 /// Receives supervisor events; implemented by the pipeline to emit metrics and alerts.
@@ -106,7 +108,10 @@ where
 {
     let name: String = name.into();
     tokio::spawn(async move {
-        let ctx = TaskContext { name: name.as_str().into(), failures: Arc::new(AtomicU32::new(0)) };
+        let ctx = TaskContext {
+            name: name.as_str().into(),
+            failures: Arc::new(AtomicU32::new(0)),
+        };
         loop {
             if *shutdown.borrow() {
                 return;
@@ -125,12 +130,23 @@ where
                     return;
                 }
                 Ok(Err(e)) => format!("{e:#}"),
-                Err(join) if join.is_panic() => format!("panic: {}", panic_message(join.into_panic())),
+                Err(join) if join.is_panic() => {
+                    format!("panic: {}", panic_message(join.into_panic()))
+                }
                 Err(join) => format!("task cancelled: {join}"),
             };
-            let consecutive = ctx.failures.fetch_add(1, Ordering::SeqCst).saturating_add(1);
+            let consecutive = ctx
+                .failures
+                .fetch_add(1, Ordering::SeqCst)
+                .saturating_add(1);
             tracing::warn!(task = %name, consecutive, error = %error, "supervised task failed; restarting");
-            sink.task_failed(&name, consecutive, &error, consecutive >= cfg.alert_after_failures).await;
+            sink.task_failed(
+                &name,
+                consecutive,
+                &error,
+                consecutive >= cfg.alert_after_failures,
+            )
+            .await;
             let delay = backoff_delay(&cfg, consecutive);
             tokio::select! {
                 _ = wait_shutdown(&mut shutdown) => return,
@@ -151,7 +167,10 @@ mod tests {
     #[async_trait]
     impl FailureSink for Recorder {
         async fn task_failed(&self, task: &str, consecutive: u32, error: &str, alert: bool) {
-            self.0.lock().unwrap().push((task.into(), consecutive, alert, error.into()));
+            self.0
+                .lock()
+                .unwrap()
+                .push((task.into(), consecutive, alert, error.into()));
         }
     }
 
@@ -196,7 +215,10 @@ mod tests {
         assert!(ev.len() >= 5, "{ev:?}");
         assert_eq!(ev[0], ("src:x".into(), 1, false, "boom 0".into()));
         assert!(ev[1].3.contains("panic: kaboom 1"), "{ev:?}");
-        assert!(!ev[1].2 && ev[2].2, "alerts start at the 3rd consecutive failure: {ev:?}");
+        assert!(
+            !ev[1].2 && ev[2].2,
+            "alerts start at the 3rd consecutive failure: {ev:?}"
+        );
         assert_eq!(attempts.load(Ordering::SeqCst) as usize, ev.len());
     }
 

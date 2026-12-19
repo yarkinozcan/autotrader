@@ -173,6 +173,8 @@ pub struct RiskConfig {
     // --- price protection and expiry -------------------------------------------------------
     pub band_urgent: f64,
     pub band_normal: f64,
+    /// Wide band for Reduce/Unwind intents scheduled for a later open: they must survive an opening gap.
+    pub band_scheduled_reduce: f64,
     pub ttl_urgent_secs: u64,
     pub ttl_normal_secs: u64,
     /// Lifetime of a scheduled intent, counted from its `not_before`.
@@ -216,6 +218,7 @@ impl Default for RiskConfig {
             hedge_ratio: 1.0,
             band_urgent: 0.03,
             band_normal: 0.01,
+            band_scheduled_reduce: 0.10,
             ttl_urgent_secs: 30 * 60,
             ttl_normal_secs: 24 * 3600,
             ttl_scheduled_secs: 24 * 3600,
@@ -386,6 +389,12 @@ impl RiskConfig {
                 anyhow::bail!("risk.{name} must be within (0, 0.5), got {b}");
             }
         }
+        if !(self.band_scheduled_reduce > 0.0 && self.band_scheduled_reduce <= 0.5) {
+            anyhow::bail!(
+                "risk.band_scheduled_reduce must be within (0, 0.5], got {}",
+                self.band_scheduled_reduce
+            );
+        }
         open_frac("max_daily_drawdown", self.max_daily_drawdown)?;
         open_frac("max_weekly_drawdown", self.max_weekly_drawdown)?;
         if self.max_weekly_drawdown < self.max_daily_drawdown {
@@ -480,6 +489,11 @@ mod tests {
         assert!(c.validate().is_err());
         let mut c = RiskConfig::default();
         c.band_normal = 0.0;
+        assert!(c.validate().is_err());
+        let mut c = RiskConfig::default();
+        c.band_scheduled_reduce = 0.51;
+        assert!(c.validate().is_err());
+        c.band_scheduled_reduce = 0.0;
         assert!(c.validate().is_err());
     }
 

@@ -68,21 +68,36 @@ fn fx_factors(snap: &PortfolioSnapshot, into: &mut BTreeMap<String, f64>) {
 }
 
 fn position_values(snap: &PortfolioSnapshot) -> BTreeMap<String, f64> {
-    snap.positions.iter().map(|p| (p.symbol.clone(), p.market_value)).collect()
+    snap.positions
+        .iter()
+        .map(|p| (p.symbol.clone(), p.market_value))
+        .collect()
 }
 
 impl Pipeline {
     /// Advance `clock` from `from` to `to` in `step` increments, calling [`Pipeline::tick`] at
     /// each instant (inclusive of both ends when aligned), and summarise the run.
-    pub async fn run_replay(&self, clock: Arc<SimClock>, from: Timestamp, to: Timestamp, step: Duration) -> anyhow::Result<ReplayReport> {
+    pub async fn run_replay(
+        &self,
+        clock: Arc<SimClock>,
+        from: Timestamp,
+        to: Timestamp,
+        step: Duration,
+    ) -> anyhow::Result<ReplayReport> {
         anyhow::ensure!(
-            std::ptr::eq(Arc::as_ptr(&clock) as *const (), Arc::as_ptr(&self.clock) as *const ()),
+            std::ptr::eq(
+                Arc::as_ptr(&clock) as *const (),
+                Arc::as_ptr(&self.clock) as *const ()
+            ),
             "run_replay: the SimClock must be the pipeline's own clock"
         );
         anyhow::ensure!(step > Duration::zero(), "run_replay: step must be positive");
         anyhow::ensure!(from <= to, "run_replay: from must not be after to");
         let planned = (to - from).num_milliseconds() / step.num_milliseconds().max(1);
-        anyhow::ensure!(planned <= MAX_REPLAY_TICKS, "run_replay: {planned} ticks exceeds the limit of {MAX_REPLAY_TICKS}");
+        anyhow::ensure!(
+            planned <= MAX_REPLAY_TICKS,
+            "run_replay: {planned} ticks exceeds the limit of {MAX_REPLAY_TICKS}"
+        );
 
         clock.set(from);
         let start_seq = self.journal.head()?.map(|(s, _)| s).unwrap_or(0);
@@ -121,7 +136,9 @@ impl Pipeline {
         let mut from_seq = start_seq + 1;
         loop {
             let batch = self.journal.range(None, from_seq, i64::MAX, 2_000)?;
-            let Some(last) = batch.last().map(|e| e.seq) else { break };
+            let Some(last) = batch.last().map(|e| e.seq) else {
+                break;
+            };
             for entry in &batch {
                 *messages.entry(entry.kind.clone()).or_default() += 1;
                 match entry.message()? {
@@ -133,7 +150,8 @@ impl Pipeline {
                     PipelineMessage::Fill(f) => {
                         fills += 1;
                         let factor = fx.get(&f.symbol).copied().unwrap_or(1.0);
-                        *cash_flow.entry(f.symbol.clone()).or_default() += -f.side.sign() * f.quantity * f.price * factor - f.fee;
+                        *cash_flow.entry(f.symbol.clone()).or_default() +=
+                            -f.side.sign() * f.quantity * f.price * factor - f.fee;
                     }
                     PipelineMessage::Alert(a) => alerts.push(a),
                     _ => {}
@@ -144,15 +162,23 @@ impl Pipeline {
 
         let end_values = position_values(&end_snap);
         let mut pnl_by_symbol = BTreeMap::new();
-        let symbols: std::collections::BTreeSet<&String> =
-            start_values.keys().chain(end_values.keys()).chain(cash_flow.keys()).collect();
+        let symbols: std::collections::BTreeSet<&String> = start_values
+            .keys()
+            .chain(end_values.keys())
+            .chain(cash_flow.keys())
+            .collect();
         for s in symbols {
-            let pnl = end_values.get(s).copied().unwrap_or(0.0) - start_values.get(s).copied().unwrap_or(0.0)
+            let pnl = end_values.get(s).copied().unwrap_or(0.0)
+                - start_values.get(s).copied().unwrap_or(0.0)
                 + cash_flow.get(s).copied().unwrap_or(0.0);
             pnl_by_symbol.insert(s.clone(), pnl);
         }
 
-        let total_return = if start_snap.equity > 0.0 { end_snap.equity / start_snap.equity - 1.0 } else { 0.0 };
+        let total_return = if start_snap.equity > 0.0 {
+            end_snap.equity / start_snap.equity - 1.0
+        } else {
+            0.0
+        };
         Ok(ReplayReport {
             from,
             to,

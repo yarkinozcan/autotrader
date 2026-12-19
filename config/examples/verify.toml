@@ -4,13 +4,13 @@
 
 [verify]
 # Events with no new activity for this long leave the active window (sliding).
-window_hours = 24
-# Cosine similarity needed to attach an item to an existing event. Measured on paraphrase
-# pairs: same-event 0.24-0.80 (short headlines, EN and TR), 0.55-0.68 (full articles);
-# unrelated 0.00-0.03 (headlines), 0.02-0.13 (full articles). See crates/at-verify/README.md.
-similarity_threshold = 0.20
+window_hours = 72
+# Cosine similarity needed to attach an item to an existing event. Measured: same-event
+# headlines 0.56-0.92, full articles 0.61-0.75, TR vs EN article of one story ~0.3;
+# unrelated headlines <=0.01, unrelated full articles <=0.17. See crates/at-verify/README.md.
+similarity_threshold = 0.25
 # Threshold for items with a denial cue. Cue words are stripped before embedding.
-denial_similarity_threshold = 0.20
+denial_similarity_threshold = 0.25
 # Same source + similarity at or above this = exact repeat, dropped.
 repeat_similarity = 0.95
 # A can_confirm source needs at least this learned weight to confirm an event.

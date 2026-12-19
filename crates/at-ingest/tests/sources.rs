@@ -42,8 +42,14 @@ async fn rss_normalises_orders_and_stamps_with_injected_clock() {
         assert_eq!(i.lang.as_deref(), Some("tr"));
         assert!(i.published_at.is_some());
     }
-    assert_eq!(items[1].published_at.unwrap().to_rfc3339(), "2026-03-11T05:30:00+00:00");
-    assert_eq!(items[1].url.as_deref(), Some("https://example.org/tcmb/duyuru-1"));
+    assert_eq!(
+        items[1].published_at.unwrap().to_rfc3339(),
+        "2026-03-11T05:30:00+00:00"
+    );
+    assert_eq!(
+        items[1].url.as_deref(),
+        Some("https://example.org/tcmb/duyuru-1")
+    );
 }
 
 #[tokio::test]
@@ -54,7 +60,10 @@ async fn rss_never_returns_the_same_item_twice() {
     w.push("https://example.org/tcmb.xml", "rss_second.xml");
     let src = w.source(RSS);
     assert_eq!(src.poll().await.unwrap().len(), 2);
-    assert!(src.poll().await.unwrap().is_empty(), "identical refetch yields nothing");
+    assert!(
+        src.poll().await.unwrap().is_empty(),
+        "identical refetch yields nothing"
+    );
     let third = src.poll().await.unwrap();
     assert_eq!(third.len(), 1);
     assert_eq!(third[0].title, "Yeni Duyuru");
@@ -63,8 +72,18 @@ async fn rss_never_returns_the_same_item_twice() {
 #[tokio::test]
 async fn rss_http_error_and_garbage_are_errors_not_empty_results() {
     let w = World::new();
-    w.http.push("https://example.org/tcmb.xml", HttpResponse { status: 503, body: "down".into(), headers: Default::default() });
-    w.http.push("https://example.org/tcmb.xml", HttpResponse::ok("<html>not a feed</html>"));
+    w.http.push(
+        "https://example.org/tcmb.xml",
+        HttpResponse {
+            status: 503,
+            body: "down".into(),
+            headers: Default::default(),
+        },
+    );
+    w.http.push(
+        "https://example.org/tcmb.xml",
+        HttpResponse::ok("<html>not a feed</html>"),
+    );
     let src = w.source(RSS);
     let e = src.poll().await.unwrap_err().to_string();
     assert!(e.contains("503"), "{e}");
@@ -78,7 +97,11 @@ async fn body_is_capped_at_max_body_chars() {
     let cfg = format!("[ingest]\nmax_body_chars = 10\n{RSS}");
     let src = w.source(&cfg);
     let items = src.poll().await.unwrap();
-    assert!(items.iter().all(|i| i.body.chars().count() <= 10), "{:?}", items.iter().map(|i| &i.body).collect::<Vec<_>>());
+    assert!(
+        items.iter().all(|i| i.body.chars().count() <= 10),
+        "{:?}",
+        items.iter().map(|i| &i.body).collect::<Vec<_>>()
+    );
     assert_eq!(items[0].body, "Cari işlem");
 }
 
@@ -117,13 +140,21 @@ async fn arxiv_builds_query_url_and_maps_entries_as_research() {
     );
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].title, "Post-quantum Signatures in Practice");
-    assert_eq!(items[1].title, "Breaking ECDSA with a Shor-style Circuit Using Fewer Qubits");
+    assert_eq!(
+        items[1].title,
+        "Breaking ECDSA with a Shor-style Circuit Using Fewer Qubits"
+    );
     assert_eq!(items[1].author.as_deref(), Some("Ada Example et al."));
     assert_eq!(items[0].author.as_deref(), Some("Solo Author"));
-    assert!(items[1].body.starts_with("We present a resource estimate for attacking secp256k1 ECDSA signatures with fewer"));
+    assert!(items[1].body.starts_with(
+        "We present a resource estimate for attacking secp256k1 ECDSA signatures with fewer"
+    ));
     assert_eq!(items[1].source_kind, SourceKind::Research);
     assert_eq!(items[1].lang.as_deref(), Some("en"));
-    assert_eq!(items[1].metadata.get("categories").map(String::as_str), Some("quant-ph,cs.CR"));
+    assert_eq!(
+        items[1].metadata.get("categories").map(String::as_str),
+        Some("quant-ph,cs.CR")
+    );
 }
 
 #[tokio::test]
@@ -150,7 +181,10 @@ token_env = "GH_TOKEN"
 #[tokio::test]
 async fn github_filters_by_ecosystem_and_keyword_and_sends_token() {
     let w = World::new();
-    w.push("https://api.github.com/advisories", "github_advisories.json");
+    w.push(
+        "https://api.github.com/advisories",
+        "github_advisories.json",
+    );
     let src = w.source(GH);
     let items = src.poll().await.unwrap();
     assert_eq!(items.len(), 1);
@@ -159,25 +193,43 @@ async fn github_filters_by_ecosystem_and_keyword_and_sends_token() {
     assert_eq!(i.body, "A flaw in k256 allows & malleable signatures.");
     assert_eq!(i.source_kind, SourceKind::Research);
     assert_eq!(i.metadata.get("severity").map(String::as_str), Some("high"));
-    assert_eq!(i.metadata.get("cve_id").map(String::as_str), Some("CVE-2026-0001"));
-    assert_eq!(i.url.as_deref(), Some("https://github.com/advisories/GHSA-aaaa-bbbb-cccc"));
+    assert_eq!(
+        i.metadata.get("cve_id").map(String::as_str),
+        Some("CVE-2026-0001")
+    );
+    assert_eq!(
+        i.url.as_deref(),
+        Some("https://github.com/advisories/GHSA-aaaa-bbbb-cccc")
+    );
 
     let req = &w.http.requests()[0];
     assert_eq!(req.url, "https://api.github.com/advisories?per_page=30");
-    assert!(req.headers.contains(&("Authorization".to_string(), "Bearer secret-token".to_string())));
+    assert!(req.headers.contains(&(
+        "Authorization".to_string(),
+        "Bearer secret-token".to_string()
+    )));
     assert!(req.headers.iter().any(|(k, _)| k == "X-GitHub-Api-Version"));
 }
 
 #[tokio::test]
 async fn github_without_filters_returns_everything_once() {
     let w = World::new();
-    w.push("https://api.github.com/advisories", "github_advisories.json");
-    w.push("https://api.github.com/advisories", "github_advisories.json");
+    w.push(
+        "https://api.github.com/advisories",
+        "github_advisories.json",
+    );
+    w.push(
+        "https://api.github.com/advisories",
+        "github_advisories.json",
+    );
     let src = w.source("[[ingest.sources]]\ntype = \"github_advisories\"\nid = \"gh\"\n");
     assert_eq!(src.poll().await.unwrap().len(), 3);
     assert!(src.poll().await.unwrap().is_empty());
     let req = &w.http.requests()[0];
-    assert!(!req.headers.iter().any(|(k, _)| k == "Authorization"), "no token configured");
+    assert!(
+        !req.headers.iter().any(|(k, _)| k == "Authorization"),
+        "no token configured"
+    );
 }
 
 // ---------------------------------------------------------------- json_api
@@ -210,26 +262,48 @@ async fn json_api_maps_fields_by_pointer() {
     let items = src.poll().await.unwrap();
     assert_eq!(items.len(), 2, "the item without a title is skipped");
     assert_eq!(items[0].title, "Özel Durum Açıklaması (Genel)");
-    assert_eq!(items[0].body, "Şirketimiz bedelsiz sermaye artırımı kararı almıştır.");
+    assert_eq!(
+        items[0].body,
+        "Şirketimiz bedelsiz sermaye artırımı kararı almıştır."
+    );
     assert_eq!(items[0].author.as_deref(), Some("THYAO"));
     assert_eq!(items[0].url.as_deref(), Some("https://example.org/d/1001"));
-    assert_eq!(items[0].published_at.unwrap().to_rfc3339(), "2026-03-11T06:15:00+00:00");
+    assert_eq!(
+        items[0].published_at.unwrap().to_rfc3339(),
+        "2026-03-11T06:15:00+00:00"
+    );
     assert_eq!(items[0].source_kind, SourceKind::Official);
     assert_eq!(items[0].source_id, "kap_example");
     let req = &w.http.requests()[0];
-    assert!(req.headers.contains(&("X-Api-Token".to_string(), "secret-token".to_string())));
-    assert!(src.poll().await.unwrap().is_empty(), "same ids are not re-emitted");
+    assert!(req
+        .headers
+        .contains(&("X-Api-Token".to_string(), "secret-token".to_string())));
+    assert!(
+        src.poll().await.unwrap().is_empty(),
+        "same ids are not re-emitted"
+    );
 }
 
 #[tokio::test]
 async fn json_api_schema_change_is_an_error() {
     let w = World::new();
-    w.http.push("https://example.org/api/disclosures", HttpResponse::ok(r#"{"data": {"oops": []}}"#));
-    w.http.push("https://example.org/api/disclosures", HttpResponse::ok("not json"));
+    w.http.push(
+        "https://example.org/api/disclosures",
+        HttpResponse::ok(r#"{"data": {"oops": []}}"#),
+    );
+    w.http.push(
+        "https://example.org/api/disclosures",
+        HttpResponse::ok("not json"),
+    );
     let src = w.source(KAP);
     let e = src.poll().await.unwrap_err().to_string();
     assert!(e.contains("items_pointer"), "{e}");
-    assert!(src.poll().await.unwrap_err().to_string().contains("not valid JSON"));
+    assert!(src
+        .poll()
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("not valid JSON"));
 }
 
 #[tokio::test]
@@ -252,7 +326,10 @@ time_format = "unix_millis"
     let items = src.poll().await.unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].published_at, Some(at_core::testkit::t0()));
-    assert!(src.poll().await.unwrap().is_empty(), "no id/url: dedup falls back to a content hash");
+    assert!(
+        src.poll().await.unwrap().is_empty(),
+        "no id/url: dedup falls back to a content hash"
+    );
 }
 
 // ---------------------------------------------------------------- telegram
@@ -273,7 +350,10 @@ async fn telegram_reads_posts_tracks_offset_and_names_channels() {
     let items = src.poll().await.unwrap();
     assert_eq!(items.len(), 2, "update 502 has no text");
     assert_eq!(items[0].source_id, "tg:piyasahaber");
-    assert_eq!(items[0].title, "SON DAKİKA: Merkez Bankası sürpriz faiz artırdı iddiası");
+    assert_eq!(
+        items[0].title,
+        "SON DAKİKA: Merkez Bankası sürpriz faiz artırdı iddiası"
+    );
     assert_eq!(items[0].url.as_deref(), Some("https://t.me/piyasahaber/7"));
     assert_eq!(items[0].published_at, Some(at_core::testkit::t0()));
     assert_eq!(items[1].source_id, "tg:-100999");
@@ -305,7 +385,12 @@ async fn telegram_api_failure_is_error_and_offset_is_not_advanced() {
     w.push("https://api.telegram.org/bot", "telegram_error.json");
     w.push("https://api.telegram.org/bot", "telegram_1.json");
     let src = w.source(TG);
-    assert!(src.poll().await.unwrap_err().to_string().contains("Unauthorized"));
+    assert!(src
+        .poll()
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("Unauthorized"));
     assert_eq!(src.poll().await.unwrap().len(), 2);
     assert!(!w.http.requests()[1].url.contains("offset="));
 }
@@ -336,26 +421,58 @@ max_results = 5
 #[tokio::test]
 async fn x_search_tracks_since_id_and_names_accounts() {
     let w = World::new();
-    w.push("https://api.x.com/2/tweets/search/recent", "x_search_1.json");
-    w.push("https://api.x.com/2/tweets/search/recent", "x_search_empty.json");
+    w.push(
+        "https://api.x.com/2/tweets/search/recent",
+        "x_search_1.json",
+    );
+    w.push(
+        "https://api.x.com/2/tweets/search/recent",
+        "x_search_empty.json",
+    );
     let src = w.source(X);
     let items = src.poll().await.unwrap();
     assert_eq!(items.len(), 2);
-    assert_eq!(items[0].source_id, "x_macro:43", "oldest first; unknown user falls back to author id");
+    assert_eq!(
+        items[0].source_id, "x_macro:43",
+        "oldest first; unknown user falls back to author id"
+    );
     assert_eq!(items[0].lang, None, "und is not a language");
     assert_eq!(items[1].source_id, "x_macro:macro_tr");
-    assert_eq!(items[1].title, "TCMB faiz kararı sonrası kur & tahvil hareketli https://t.co/abc");
-    assert_eq!(items[1].url.as_deref(), Some("https://x.com/macro_tr/status/1900000000000000002"));
+    assert_eq!(
+        items[1].title,
+        "TCMB faiz kararı sonrası kur & tahvil hareketli https://t.co/abc"
+    );
+    assert_eq!(
+        items[1].url.as_deref(),
+        Some("https://x.com/macro_tr/status/1900000000000000002")
+    );
     assert_eq!(items[1].lang.as_deref(), Some("tr"));
     assert_eq!(items[1].author.as_deref(), Some("macro_tr"));
 
     assert!(src.poll().await.unwrap().is_empty());
     let reqs = w.http.requests();
-    assert!(reqs[0].url.contains("max_results=10"), "clamped to API minimum: {}", reqs[0].url);
-    assert!(reqs[0].url.contains("query=%28TCMB%20OR%20%22faiz%20karar%C4%B1%22%29%20-is%3Aretweet"), "{}", reqs[0].url);
+    assert!(
+        reqs[0].url.contains("max_results=10"),
+        "clamped to API minimum: {}",
+        reqs[0].url
+    );
+    assert!(
+        reqs[0]
+            .url
+            .contains("query=%28TCMB%20OR%20%22faiz%20karar%C4%B1%22%29%20-is%3Aretweet"),
+        "{}",
+        reqs[0].url
+    );
     assert!(!reqs[0].url.contains("since_id"));
-    assert!(reqs[1].url.ends_with("&since_id=1900000000000000002"), "{}", reqs[1].url);
-    assert!(reqs[0].headers.contains(&("Authorization".to_string(), "Bearer secret-token".to_string())));
+    assert!(
+        reqs[1].url.ends_with("&since_id=1900000000000000002"),
+        "{}",
+        reqs[1].url
+    );
+    assert!(reqs[0].headers.contains(&(
+        "Authorization".to_string(),
+        "Bearer secret-token".to_string()
+    )));
 }
 
 #[tokio::test]
@@ -363,7 +480,11 @@ async fn x_search_rate_limit_is_an_error() {
     let w = World::new();
     w.http.push(
         "https://api.x.com/2/tweets/search/recent",
-        HttpResponse { status: 429, body: "Too Many Requests".into(), headers: Default::default() },
+        HttpResponse {
+            status: 429,
+            body: "Too Many Requests".into(),
+            headers: Default::default(),
+        },
     );
     let e = w.source(X).poll().await.unwrap_err().to_string();
     assert!(e.contains("429"), "{e}");
@@ -387,15 +508,23 @@ user_agent = "autotrader-test/0.1"
     );
     let items = src.poll().await.unwrap();
     let req = &w.http.requests()[0];
-    assert_eq!(req.url, "https://www.reddit.com/r/Turkey+BorsaIstanbul/new.json?limit=25&raw_json=1");
-    assert!(req.headers.contains(&("User-Agent".to_string(), "autotrader-test/0.1".to_string())));
+    assert_eq!(
+        req.url,
+        "https://www.reddit.com/r/Turkey+BorsaIstanbul/new.json?limit=25&raw_json=1"
+    );
+    assert!(req
+        .headers
+        .contains(&("User-Agent".to_string(), "autotrader-test/0.1".to_string())));
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].title, "Link post");
     assert_eq!(items[0].author, None, "[deleted] is not an author");
     assert_eq!(items[1].title, "Turkish lira & gold");
     assert_eq!(items[1].body, "Body with html");
     assert_eq!(items[1].source_id, "reddit_fin:Turkey");
-    assert_eq!(items[1].url.as_deref(), Some("https://www.reddit.com/r/Turkey/comments/abc/x/"));
+    assert_eq!(
+        items[1].url.as_deref(),
+        Some("https://www.reddit.com/r/Turkey/comments/abc/x/")
+    );
     assert_eq!(items[1].published_at, Some(at_core::testkit::t0()));
     assert!(src.poll().await.unwrap().is_empty());
 }
@@ -434,8 +563,16 @@ async fn replay_emits_records_as_the_sim_clock_reaches_them() {
     // Jump past the other two: delivered in timestamp order, received_at = record time.
     w.clock.advance(Duration::minutes(45));
     let rest = src.poll().await.unwrap();
-    assert_eq!(rest.iter().map(|i| i.source_id.as_str()).collect::<Vec<_>>(), ["x_macro:journo", "tcmb_press"]);
-    assert_eq!(rest[0].received_at.to_rfc3339(), "2026-03-11T09:10:00+00:00");
+    assert_eq!(
+        rest.iter()
+            .map(|i| i.source_id.as_str())
+            .collect::<Vec<_>>(),
+        ["x_macro:journo", "tcmb_press"]
+    );
+    assert_eq!(
+        rest[0].received_at.to_rfc3339(),
+        "2026-03-11T09:10:00+00:00"
+    );
     assert_eq!(rest[0].body, "Unconfirmed report");
     assert_eq!(rest[0].source_kind, SourceKind::Social);
     assert_eq!(rest[1].source_kind, SourceKind::Official);
@@ -450,7 +587,9 @@ async fn replay_from_jsonl_reports_the_bad_line() {
     use at_ingest::{IngestConfig, IngestRuntime, ReplayJsonlSource};
     let w = World::new();
     let rt = IngestRuntime::new(w.http.clone(), w.clock.clone(), &IngestConfig::default());
-    let err = ReplayJsonlSource::from_jsonl("r", 1, "{\"source_id\":\"a\"}\n", &rt).err().unwrap();
+    let err = ReplayJsonlSource::from_jsonl("r", 1, "{\"source_id\":\"a\"}\n", &rt)
+        .err()
+        .unwrap();
     assert!(format!("{err:#}").contains("line 1"), "{err:#}");
     let ok = ReplayJsonlSource::from_jsonl("r", 1, &fixture("replay.jsonl"), &rt).unwrap();
     assert_eq!(ok.len(), 3);

@@ -12,12 +12,18 @@ fn round_qty_respects_lot_and_min() {
     assert_eq!(btc.round_qty(f64::NAN), 0.0);
     let thyao = u.get("THYAO").unwrap();
     assert_eq!(thyao.round_qty(10.999), 10.0);
+    let us100 = u.get("US100").unwrap();
+    assert_eq!(us100.round_qty(0.35), 0.3);
+    assert_eq!(us100.round_qty(0.3), 0.3);
 }
 
 #[test]
 fn universe_rejects_unknown_proxy_and_duplicates() {
     let mut a = sample_universe().get("THYAO").unwrap().clone();
-    a.hedge_proxy = Some(HedgeProxy { symbol: "NOPE".into(), beta: 1.0 });
+    a.hedge_proxy = Some(HedgeProxy {
+        symbol: "NOPE".into(),
+        beta: 1.0,
+    });
     assert!(AssetUniverse::new("TRY", vec![a.clone()]).is_err());
     a.hedge_proxy = None;
     assert!(AssetUniverse::new("TRY", vec![a.clone(), a]).is_err());
@@ -66,7 +72,10 @@ fn price_at_handles_overnight_gaps() {
     md.push_bar(bar(t + Duration::hours(1), 11.0, 12.0));
     md.push_bar(bar(t + Duration::hours(17), 15.0, 16.0));
     // Mid-morning bar in progress: the inferred length is one hour, not 16.
-    assert_eq!(md.price_at("X", t + Duration::minutes(17 * 60 + 30)), Some(15.0));
+    assert_eq!(
+        md.price_at("X", t + Duration::minutes(17 * 60 + 30)),
+        Some(15.0)
+    );
     assert_eq!(md.price_at("X", t + Duration::hours(18)), Some(16.0));
     // During the night the last bar of the evening has ended.
     assert_eq!(md.price_at("X", t + Duration::hours(5)), Some(12.0));
@@ -93,11 +102,23 @@ fn trace_keys_link_layers() {
     let at = t0();
     let item = raw_item("s", SourceKind::Social, "t", "b", at);
     let ev = sample_event(EventState::Rumor, at);
-    let upd = EventUpdate { id: new_id(), at, event: ev.clone(), change: EventChange::New, trigger_item: item.clone() };
+    let upd = EventUpdate {
+        id: new_id(),
+        at,
+        event: ev.clone(),
+        change: EventChange::New,
+        trigger_item: item.clone(),
+    };
     let k = PipelineMessage::EventUpdate(upd).trace_keys();
     assert_eq!(k.parents, vec![item.id]);
     assert_eq!(k.aliases, vec![ev.id]);
-    let msg = PipelineMessage::Signal(sample_signal("BTCTRY", Direction::Bearish, EventState::Rumor, 0.7, at));
+    let msg = PipelineMessage::Signal(sample_signal(
+        "BTCTRY",
+        Direction::Bearish,
+        EventState::Rumor,
+        0.7,
+        at,
+    ));
     assert_eq!(msg.kind(), "signal");
     let json = serde_json::to_string(&msg).unwrap();
     let back: PipelineMessage = serde_json::from_str(&json).unwrap();
@@ -116,8 +137,14 @@ async fn canned_http_longest_prefix() {
     let h = CannedHttp::new();
     h.push("https://a.test/", HttpResponse::ok("short"));
     h.push("https://a.test/feed", HttpResponse::ok("long"));
-    assert_eq!(h.get("https://a.test/feed?x=1", &[]).await.unwrap().body, "long");
-    assert_eq!(h.get("https://a.test/other", &[]).await.unwrap().body, "short");
+    assert_eq!(
+        h.get("https://a.test/feed?x=1", &[]).await.unwrap().body,
+        "long"
+    );
+    assert_eq!(
+        h.get("https://a.test/other", &[]).await.unwrap().body,
+        "short"
+    );
     assert_eq!(h.get("https://a.test/feed", &[]).await.unwrap().status, 404);
     assert!(h.get("https://b.test/", &[]).await.is_err());
     assert_eq!(h.requests().len(), 4);
