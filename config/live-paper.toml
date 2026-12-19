@@ -281,6 +281,7 @@ type = "json_ticker"
 id = "bist_delayed"
 poll_secs = 60
 bar_secs = 60
+headers = { "User-Agent" = "Mozilla/5.0" }   # Yahoo often refuses non-browser clients
 symbols = [
   { symbol = "THYAO", url = "https://query1.finance.yahoo.com/v8/finance/chart/THYAO.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
   { symbol = "ASELS", url = "https://query1.finance.yahoo.com/v8/finance/chart/ASELS.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
