@@ -379,7 +379,11 @@ impl VerificationEngine {
             }
             None => self.create(st, ctx),
         };
-        info!(event = %event.id, state = ?event.state, change = ?change, "event update");
+        if replay.is_some() {
+            debug!(event = %event.id, state = ?event.state, "story rebuilt");
+        } else {
+            info!(event = %event.id, state = ?event.state, change = ?change, "event update");
+        }
         Ok(Some(EventUpdate {
             id: new_id(),
             at: now,
