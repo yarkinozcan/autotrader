@@ -69,6 +69,11 @@ impl JsonTickerFeed {
                 "json_ticker {}: url is empty",
                 s.symbol
             );
+            anyhow::ensure!(
+                s.scale.is_finite() && s.scale > 0.0,
+                "json_ticker {}: scale must be a positive number",
+                s.symbol
+            );
             check_pointer(&s.symbol, "price_pointer", &s.price_pointer)?;
             for (n, p) in [
                 ("bid_pointer", &s.bid_pointer),
@@ -116,9 +121,11 @@ impl JsonTickerFeed {
             p.as_deref()
                 .and_then(|p| pointer(&json, p))
                 .and_then(scalar_f64)
+                .map(|v| v * ts.scale)
         };
         let price = pointer(&json, &ts.price_pointer)
             .and_then(scalar_f64)
+            .map(|v| v * ts.scale)
             .filter(|p| *p > 0.0)
             .ok_or_else(|| {
                 anyhow::anyhow!(

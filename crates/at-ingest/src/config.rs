@@ -542,6 +542,14 @@ pub struct TickerSymbol {
     pub time_pointer: Option<String>,
     #[serde(default)]
     pub time_format: TimeFormat,
+    /// Multiply every price by this (unit conversion), e.g. 1/31.1034768 to turn a per-troy-ounce
+    /// gold token price into a per-gram price. Default 1.
+    #[serde(default = "default_scale")]
+    pub scale: f64,
+}
+
+fn default_scale() -> f64 {
+    1.0
 }
 
 /// Generic HTTP ticker poller.

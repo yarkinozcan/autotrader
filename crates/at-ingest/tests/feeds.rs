@@ -435,3 +435,70 @@ async fn json_ticker_tolerates_partial_failure_but_not_total_failure() {
         "last good quote is untouched"
     );
 }
+
+/// Responses recorded from the real BtcTurk and Binance TR public endpoints (2026-12-19).
+mod real_exchange_responses {
+    use std::sync::Arc;
+
+    use at_core::{CannedHttp, HttpResponse, InMemoryMarketData, MarketData, MarketFeed, SimClock};
+    use at_ingest::{config::JsonTickerConfig, IngestRuntime, JsonTickerFeed};
+
+    fn feed(toml_symbols: &str, http: Arc<CannedHttp>) -> JsonTickerFeed {
+        let cfg: JsonTickerConfig =
+            toml::from_str(&format!("id = \"t\"\npoll_secs = 10\n{toml_symbols}")).unwrap();
+        let clock = Arc::new(SimClock::new(at_core::testkit::t0()));
+        let rt = IngestRuntime::new(http, clock, &at_ingest::IngestConfig::default());
+        JsonTickerFeed::new(&cfg, None, &rt).unwrap()
+    }
+
+    #[tokio::test]
+    async fn btcturk_ticker_and_gold_scaling() {
+        let body = include_str!("fixtures/btcturk_ticker_btctry_real.json");
+        let http = Arc::new(CannedHttp::new());
+        http.push(
+            "https://api.btcturk.com/api/v2/ticker?pairSymbol=BTCTRY",
+            HttpResponse::ok(body),
+        );
+        http.push(
+            "https://api.btcturk.com/api/v2/ticker?pairSymbol=PAXGTRY",
+            HttpResponse::ok(body),
+        );
+        let f = feed(
+            r#"symbols = [
+  { symbol = "BTCTRY", url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=BTCTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
+  { symbol = "XAUTRY_G", url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=PAXGTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask", scale = 0.0321507466 },
+]"#,
+            http,
+        );
+        let md = InMemoryMarketData::new();
+        f.poll(&md).await.unwrap();
+        let q = md.quote("BTCTRY").unwrap();
+        assert_eq!(q.last, 2399603.0);
+        assert_eq!(q.bid, Some(2398698.0));
+        assert_eq!(q.ask, Some(2399603.0));
+        let g = md.quote("XAUTRY_G").unwrap();
+        assert!((g.last - 2399603.0 * 0.0321507466).abs() < 1e-6);
+    }
+
+    #[tokio::test]
+    async fn binance_tr_book_ticker_string_prices() {
+        let http = Arc::new(CannedHttp::new());
+        http.push(
+            "https://api.binance.me/api/v3/ticker/bookTicker?symbol=BTCTRY",
+            HttpResponse::ok(include_str!(
+                "fixtures/binancetr_bookticker_btctry_real.json"
+            )),
+        );
+        let f = feed(
+            r#"symbols = [
+  { symbol = "BTCTRY", url = "https://api.binance.me/api/v3/ticker/bookTicker?symbol=BTCTRY", price_pointer = "/bidPrice", bid_pointer = "/bidPrice", ask_pointer = "/askPrice" },
+]"#,
+            http,
+        );
+        let md = InMemoryMarketData::new();
+        f.poll(&md).await.unwrap();
+        let q = md.quote("BTCTRY").unwrap();
+        assert_eq!(q.bid, Some(2398771.0));
+        assert_eq!(q.ask, Some(2398950.0));
+    }
+}
