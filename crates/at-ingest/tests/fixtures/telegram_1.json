@@ -1,0 +1,5 @@
+{"ok": true, "result": [
+  {"update_id": 500, "channel_post": {"message_id": 7, "date": 1773219600, "chat": {"id": -100123, "title": "Piyasa Haber", "username": "piyasahaber", "type": "channel"}, "text": "SON DAKİKA: Merkez Bankası sürpriz faiz artırdı <b>iddiası</b>"}},
+  {"update_id": 501, "message": {"message_id": 8, "date": 1773219700, "chat": {"id": -100999, "title": "Other", "type": "supergroup"}, "from": {"id": 5, "username": "someone"}, "caption": "Foto altyazısı"}},
+  {"update_id": 502, "channel_post": {"message_id": 9, "date": 1773219800, "chat": {"id": -100123, "username": "piyasahaber", "type": "channel"}}}
+]}

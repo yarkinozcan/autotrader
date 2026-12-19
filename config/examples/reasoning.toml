@@ -1,0 +1,24 @@
+# Layer 3 (at-reason). Every key shown here is optional; values are the defaults except where noted.
+[reasoning]
+max_depth = 3                         # max edges per graph path
+decay = 0.6                           # per extra hop attenuation
+min_impact = 0.15                     # min |graph impact| for a candidate asset
+max_candidates = 6
+min_confidence = 0.35                 # final confidence needed to emit a signal
+reanalysis_credibility_delta = 0.15   # Corroborated updates re-run only if credibility rose this much
+default_daily_vol = 0.02              # used when < 5 daily returns are available
+vol_lookback_days = 30
+max_source_chars = 4000               # per-field cap on article text shown to models
+memo_retention_hours = 168
+
+[reasoning.llm]
+# "rule_based" = offline keyword rules (no API key, deterministic; crude). "anthropic" = Claude via the Messages API.
+provider = "rule_based"
+fast_model = "claude-haiku-5-5"       # triage
+deep_model = "claude-sonnet-5-5"      # specialists + devil's advocate
+api_key_env = "ANTHROPIC_API_KEY"     # name of the env var holding the key; never put the key here
+base_url = "https://api.anthropic.com"
+anthropic_version = "2023-06-01"
+max_tokens_fast = 1024
+max_tokens_deep = 2048
+max_calls_per_hour = 120              # budget; over budget events are skipped (fail closed). A full analysis uses 3 calls.

@@ -1,0 +1,10 @@
+{
+  "meta": {"count": 3},
+  "data": {
+    "disclosures": [
+      {"id": 1001, "headline": "Özel Durum Açıklaması (Genel)", "text": "<p>Şirketimiz bedelsiz sermaye artırımı kararı almıştır.</p>", "published": "2026-03-11T09:15:00+03:00", "link": "https://example.org/d/1001", "company": {"code": "THYAO"}},
+      {"id": 1002, "headline": "Finansal Rapor", "text": "Bilanço açıklandı.", "published": "2026-03-11T09:20:00+03:00", "link": "https://example.org/d/1002", "company": {"code": "ASELS"}},
+      {"id": 1003, "text": "no headline, must be skipped", "published": "2026-03-11T09:21:00+03:00"}
+    ]
+  }
+}

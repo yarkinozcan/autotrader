@@ -1,0 +1,108 @@
+# Layer 2: verification. Every key below is optional; the values shown are the defaults
+# (except the source registry, which is empty by default). Source ids and credibility priors
+# are examples: replace them with the ids your at-ingest sources actually emit.
+
+[verify]
+# Events with no new activity for this long leave the active window (sliding).
+window_hours = 24
+# Cosine similarity needed to attach an item to an existing event. Measured on paraphrase
+# pairs: same-event 0.24-0.80 (short headlines, EN and TR), 0.55-0.68 (full articles);
+# unrelated 0.00-0.03 (headlines), 0.02-0.13 (full articles). See crates/at-verify/README.md.
+similarity_threshold = 0.20
+# Threshold for items with a denial cue. Cue words are stripped before embedding.
+denial_similarity_threshold = 0.20
+# Same source + similarity at or above this = exact repeat, dropped.
+repeat_similarity = 0.95
+# A can_confirm source needs at least this learned weight to confirm an event.
+confirm_min_weight = 0.85
+# Developing needs >= 2 independent groups and combined credibility at least this.
+developing_min_credibility = 0.6
+# Beta prior strength k: alpha = cred * k, beta = (1 - cred) * k.
+prior_strength = 20.0
+# Safety cap on simultaneously active events (least recently active evicted first).
+max_active_events = 5000
+# How long compact records of expired events stay available for record_outcome.
+archive_days = 30
+
+# Words/phrases (folded: case, diacritics, punctuation ignored) marking an official denial.
+# A trailing * makes a word a prefix match.
+denial_cues = [
+  "yalanla*", "asilsiz", "dogru degil", "iddialari reddetti", "iddiayi reddetti",
+  "denied", "denies", "deny", "no plans to", "not true", "false report", "fake",
+  "refuted", "baseless",
+]
+
+# Default credibility for sources missing from the registry. Unregistered sources never confirm.
+[verify.kind_defaults]
+official = 0.95
+news_wire = 0.85
+news = 0.6
+research = 0.7
+geopolitical = 0.6
+social = 0.3
+
+# Source registry. `id` matches an item's source_id exactly, or the part before ':'
+# ("x_macro:someone" falls back to "x_macro"). tier: official | primary_agency | secondary |
+# social | research. can_confirm requires tier official or primary_agency. Sources sharing a
+# syndication_group count as ONE independent source.
+[[verify.sources]]
+id = "tcmb_press"
+credibility = 0.99
+tier = "official"
+can_confirm = true
+
+[[verify.sources]]
+id = "kap"
+credibility = 0.98
+tier = "official"
+can_confirm = true
+
+[[verify.sources]]
+id = "reuters"
+credibility = 0.92
+tier = "primary_agency"
+syndication_group = "reuters_wire"
+can_confirm = true
+
+[[verify.sources]]
+id = "aa"
+credibility = 0.9
+tier = "primary_agency"
+can_confirm = true
+
+[[verify.sources]]
+id = "reuters_tr"
+credibility = 0.85
+tier = "secondary"
+syndication_group = "reuters_wire"
+
+[[verify.sources]]
+id = "bloomberght"
+credibility = 0.8
+tier = "secondary"
+
+[[verify.sources]]
+id = "x_macro"
+credibility = 0.4
+tier = "social"
+
+[[verify.sources]]
+id = "telegram"
+credibility = 0.3
+tier = "social"
+
+[[verify.sources]]
+id = "arxiv"
+credibility = 0.7
+tier = "research"
+
+[[verify.sources]]
+id = "github_advisories"
+credibility = 0.9
+tier = "research"
+
+# The bilingual concept lexicon is built in. To replace it, define [[verify.concepts]]
+# entries (this replaces the whole default list):
+# [[verify.concepts]]
+# name = "rate"
+# terms = ["faiz*", "rate", "rates", "interest*"]

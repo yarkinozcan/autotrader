@@ -1,0 +1,55 @@
+# Execution layer (at-exec). Paper trading only in this milestone.
+# Fee and slippage numbers are illustrative defaults, NOT broker quotes: set them from your
+# broker's actual fee schedule before reading anything into paper results.
+[execution]
+# "paper" (default). "live" additionally requires the env var AUTOTRADER_LIVE_ACK=I_ACCEPT_REAL_MONEY_RISK
+# and a live broker adapter, which does not exist yet; live adapters are refused in paper mode.
+mode = "paper"
+# Ledger starting cash (base currency). MUST equal [execution.paper].starting_cash or
+# reconciliation reports a cash mismatch.
+starting_cash = 1000000.0
+# Normal-urgency orders above this notional (base currency) are split into TWAP slices.
+twap_threshold = 250000.0
+twap_slices = 5            # 1 disables TWAP
+twap_interval_secs = 300
+# Broker call retries after the first failure (total attempts = 1 + max_retries), then the intent is Failed.
+max_retries = 3
+retry_backoff_ms = 250     # doubled per retry, capped at 30 s; 0 = no sleeping (tests)
+qty_tolerance = 1e-9       # reconciliation tolerances
+cash_tolerance = 0.01
+
+[execution.calendar]
+# Fixed-date Turkish public holidays for 2026-2027 (these are also the built-in defaults).
+# Setting this key REPLACES the defaults, so keep these entries when you add more.
+bist_holidays = [
+  "2026-01-01", "2026-04-23", "2026-05-01", "2026-05-19", "2026-07-15", "2026-08-30", "2026-10-29",
+  "2027-01-01", "2027-04-23", "2027-05-01", "2027-05-19", "2027-07-15", "2027-08-30", "2027-10-29",
+  # Religious holidays (Ramazan Bayrami, Kurban Bayrami, including the eve half-days) move every
+  # year and are deliberately NOT listed. Copy the exact dates from the official Borsa Istanbul
+  # market calendar, e.g.:
+  # "YYYY-MM-DD",   # Ramazan Bayrami days
+  # "YYYY-MM-DD",   # Kurban Bayrami days
+]
+# BIST half days (session closes 13:00): copy from the official Borsa Istanbul calendar.
+half_days = [
+  # "YYYY-MM-DD",
+]
+# TEFAS order cut-off, Istanbul time. Orders after it are scheduled to the next business day and
+# fund orders fill at the next NAV.
+tefas_cutoff = "13:30"
+
+[execution.paper]
+starting_cash = 1000000.0
+default_fee_bps = 10.0
+half_spread_bps = 5.0          # used only when a quote has no bid/ask
+slippage_bps = 5.0
+urgent_extra_slippage_bps = 10.0  # added for IOC (urgent) orders
+max_quote_age_secs = 900       # stale quotes are not filled against (TEFAS NAV exempt)
+
+[execution.paper.fee_bps]
+bist = 10.0
+tefas = 0.0
+crypto = 20.0
+gold_spot = 15.0
+cme_globex = 2.0
+fx = 5.0

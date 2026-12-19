@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>TCMB Duyurular</title>
+    <link>https://example.org/tcmb</link>
+    <description>Test fixture</description>
+    <item>
+      <title>Politika Faizi Hakkında Duyuru</title>
+      <link>https://example.org/tcmb/duyuru-1</link>
+      <guid isPermaLink="false">tcmb-duyuru-1</guid>
+      <pubDate>Wed, 11 Mar 2026 08:30:00 +0300</pubDate>
+      <description><![CDATA[<p>Kurul, politika faizini <b>yüzde 45</b>'te sabit tutmaya karar verdi.&nbsp;İstanbul&#8217;da toplanan PPK; enflasyon &amp; kur görünümünü değerlendirdi.</p><script>alert('x')</script>]]></description>
+    </item>
+    <item>
+      <title>Ödemeler Dengesi</title>
+      <link>https://example.org/tcmb/odemeler</link>
+      <guid isPermaLink="false">tcmb-odemeler</guid>
+      <pubDate>Tue, 10 Mar 2026 10:00:00 +0300</pubDate>
+      <description>Cari işlemler hesabı &lt;b&gt;açık&lt;/b&gt; verdi.</description>
+    </item>
+  </channel>
+</rss>

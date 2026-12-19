@@ -1,0 +1,32 @@
+# Operations layer. Secrets are never written here: *_env keys name environment variables.
+[platform]
+data_dir = "data"                  # journal database and the KILL file live here
+# journal_path = "data/journal.sqlite"
+tick_interval_secs = 5             # live loop housekeeping pace; /health fails after 3x this
+reconcile_secs = 300               # ledger vs broker; mismatch -> Critical alert + reduce-only
+snapshot_secs = 60                 # minimum spacing of journaled portfolio snapshots
+ops_bind = "127.0.0.1:9184"        # keep on loopback; non-loopback requires ops_token_env
+# ops_token_env = "AUTOTRADER_OPS_TOKEN"
+channel_capacity = 1024
+stage_timeout_secs = 120           # per verifier / reasoner / executor call
+alert_after_failures = 5           # consecutive task failures before the supervisor alerts
+backoff_initial_secs = 1
+backoff_max_secs = 300
+alert_rate_limit_secs = 300        # identical alerts are suppressed for this long
+notify_timeout_secs = 10
+
+[platform.notifiers.log]
+enabled = true
+min_severity = "info"              # info | warning | critical
+
+[platform.notifiers.telegram]
+enabled = false
+min_severity = "warning"
+token_env = "TELEGRAM_BOT_TOKEN"
+chat_id_env = "TELEGRAM_CHAT_ID"
+
+[platform.notifiers.webhook]
+enabled = false
+min_severity = "critical"
+url_env = "ALERT_WEBHOOK_URL"
+# bearer_token_env = "ALERT_WEBHOOK_TOKEN"

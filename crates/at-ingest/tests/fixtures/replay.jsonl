@@ -1,0 +1,5 @@
+# replay fixture: deliberately out of order
+{"source_id": "x_macro:journo", "source_kind": "social", "at": "2026-03-11T09:10:00Z", "title": "Rumor: CB to hike", "body": "Unconfirmed <b>report</b>", "author": "journo", "lang": "en"}
+{"source_id": "tcmb_press", "source_kind": "official", "at": "2026-03-11T09:30:00Z", "title": "Faiz kararı", "body": "Politika faizi %45'e yükseltildi.", "url": "https://example.org/k", "lang": "tr"}
+
+{"source_id": "reuters", "source_kind": "news_wire", "at": "2026-03-11T09:00:00Z", "title": "First item", "body": ""}

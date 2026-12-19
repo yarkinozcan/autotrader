@@ -23,26 +23,53 @@ fn universe_rejects_unknown_proxy_and_duplicates() {
     assert!(AssetUniverse::new("TRY", vec![a.clone(), a]).is_err());
 }
 
+fn bar(start: chrono::DateTime<chrono::Utc>, open: f64, close: f64) -> Bar {
+    Bar {
+        symbol: "X".into(),
+        start,
+        open,
+        high: open.max(close),
+        low: open.min(close),
+        close,
+        volume: 1.0,
+    }
+}
+
 #[test]
-fn price_at_uses_last_bar_at_or_before() {
+fn price_at_never_looks_ahead() {
     let md = InMemoryMarketData::new();
     let t = t0();
-    for (i, px) in [10.0, 11.0, 12.0].iter().enumerate() {
-        md.push_bar(Bar {
-            symbol: "X".into(),
-            start: t + Duration::hours(i as i64),
-            open: *px,
-            high: *px,
-            low: *px,
-            close: *px,
-            volume: 1.0,
-        });
+    // Hourly bars: 10->11, 11->12, 12->13.
+    for i in 0..3 {
+        let o = 10.0 + i as f64;
+        md.push_bar(bar(t + Duration::hours(i), o, o + 1.0));
     }
     assert_eq!(md.price_at("X", t - Duration::minutes(1)), None);
-    assert_eq!(md.price_at("X", t), Some(10.0));
+    // A lone bar of unknown length: only its open is known.
+    assert_eq!(md.price_at("X", t + Duration::minutes(30)), Some(10.0));
+    // Second bar in progress at 01:30: its open, not its (future) close.
     assert_eq!(md.price_at("X", t + Duration::minutes(90)), Some(11.0));
-    assert_eq!(md.price_at("X", t + Duration::days(1)), Some(12.0));
+    // Exactly at the start of the third bar: open of the third bar.
+    assert_eq!(md.price_at("X", t + Duration::hours(2)), Some(12.0));
+    // After the third bar ended: its close.
+    assert_eq!(md.price_at("X", t + Duration::hours(3)), Some(13.0));
+    assert_eq!(md.price_at("X", t + Duration::days(1)), Some(13.0));
     assert_eq!(md.bars("X", t, t + Duration::hours(1)).len(), 2);
+}
+
+#[test]
+fn price_at_handles_overnight_gaps() {
+    let md = InMemoryMarketData::new();
+    let t = t0();
+    // Two hourly bars, an overnight gap, then the next morning's first bar.
+    md.push_bar(bar(t, 10.0, 11.0));
+    md.push_bar(bar(t + Duration::hours(1), 11.0, 12.0));
+    md.push_bar(bar(t + Duration::hours(17), 15.0, 16.0));
+    // Mid-morning bar in progress: the inferred length is one hour, not 16.
+    assert_eq!(md.price_at("X", t + Duration::minutes(17 * 60 + 30)), Some(15.0));
+    assert_eq!(md.price_at("X", t + Duration::hours(18)), Some(16.0));
+    // During the night the last bar of the evening has ended.
+    assert_eq!(md.price_at("X", t + Duration::hours(5)), Some(12.0));
 }
 
 #[test]

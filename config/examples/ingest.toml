@@ -1,0 +1,176 @@
+# Layer 1 (at-ingest) example configuration.
+#
+# Secrets are never written here: `token_env` names an environment variable that is read
+# when the source is built. A missing variable is an error for an ENABLED entry and is
+# ignored for a disabled one.
+#
+# Every URL marked "VERIFY BEFORE USE" is a placeholder showing the shape of the config.
+# Check the vendor's current documentation (endpoint, auth scheme, response schema, terms
+# of use) before enabling it and adjust the JSON pointers to the real response.
+
+[ingest]
+max_body_chars = 4000          # cap on normalised item bodies
+seen_capacity = 10000          # per-source dedup memory (oldest keys evicted first)
+# max_item_age_secs = 86400    # drop items published longer ago than this (e.g. on first poll)
+user_agent = "autotrader-ingest/0.1 (paper trading research)"
+
+# ---------------------------------------------------------------------------------------
+# Sources
+# ---------------------------------------------------------------------------------------
+
+# Generic RSS/Atom. source_kind: official | news_wire | news | social | research | geopolitical
+[[ingest.sources]]
+type = "rss"
+id = "tcmb_press"
+source_kind = "official"
+poll_secs = 120
+enabled = true
+url = "https://www.tcmb.gov.tr/wps/wcm/connect/EN/TCMB+EN/Main+Menu/Announcements/Press+Releases/rss"  # VERIFY BEFORE USE: copy the feed URL from the TCMB site
+lang = "en"
+
+# arXiv Atom API: newest submissions matching the query.
+[[ingest.sources]]
+type = "arxiv"
+id = "arxiv_crypto"
+poll_secs = 900
+enabled = true
+search_query = "cat:cs.CR AND (all:ECDSA OR all:Shor OR all:\"post-quantum\")"
+max_results = 25
+
+# GitHub global security advisories (token optional, raises the rate limit).
+[[ingest.sources]]
+type = "github_advisories"
+id = "gh_advisories"
+poll_secs = 600
+enabled = false
+per_page = 30
+ecosystems = ["rust", "go"]
+keywords = ["ecdsa", "secp256k1", "signature", "bitcoin"]
+# token_env = "GITHUB_TOKEN"
+
+# Generic JSON poller, e.g. for KAP disclosures. The URL, auth and pointers below are
+# PLACEHOLDERS that show the mapping syntax; they are not a documented KAP endpoint.
+[[ingest.sources]]
+type = "json_api"
+id = "kap"
+source_kind = "official"
+poll_secs = 30
+enabled = false
+url = "https://example.invalid/kap/disclosures"   # VERIFY BEFORE USE
+# token_env = "KAP_TOKEN"
+# auth_header = "Authorization"                   # default
+# auth_prefix = "Bearer "                         # default
+items_pointer = "/disclosures"                    # "" = the document root is the array
+id_pointer = "/id"
+title_pointer = "/headline"
+body_pointer = "/text"
+time_pointer = "/publishedAt"
+time_format = "rfc3339"                           # rfc3339 | unix_seconds | unix_millis
+url_pointer = "/link"
+author_pointer = "/company"
+lang = "tr"
+
+# Generic JSON poller, e.g. for a market-news API (Finnhub-style). PLACEHOLDER shape.
+[[ingest.sources]]
+type = "json_api"
+id = "finnhub_news"
+source_kind = "news_wire"
+poll_secs = 60
+enabled = false
+url = "https://example.invalid/news?category=general"   # VERIFY BEFORE USE
+token_env = "FINNHUB_TOKEN"
+auth_header = "X-Finnhub-Token"                         # VERIFY BEFORE USE
+auth_prefix = ""
+items_pointer = ""
+id_pointer = "/id"
+title_pointer = "/headline"
+body_pointer = "/summary"
+time_pointer = "/datetime"
+time_format = "unix_seconds"
+url_pointer = "/url"
+lang = "en"
+
+# Telegram bot. Limit: a bot only sees channels/groups it has been added to.
+[[ingest.sources]]
+type = "telegram_bot"
+id = "tg"
+poll_secs = 15
+enabled = false
+token_env = "TELEGRAM_BOT_TOKEN"
+chat_allowlist = []        # empty = all chats the bot can see; else @usernames or numeric ids
+
+# X API v2 recent search (paid API access required). Emitted as `x_macro:<username>`.
+[[ingest.sources]]
+type = "x_recent_search"
+id = "x_macro"
+poll_secs = 60
+enabled = false
+query = "(TCMB OR \"faiz kararı\" OR \"policy rate\") -is:retweet"
+token_env = "X_BEARER_TOKEN"
+max_results = 20
+
+# Reddit. Emitted as `reddit_fin:<subreddit>`. Use a unique, descriptive User-Agent.
+[[ingest.sources]]
+type = "reddit"
+id = "reddit_fin"
+poll_secs = 60
+enabled = false
+subreddits = ["Turkey", "BorsaIstanbul"]
+limit = 25
+# user_agent = "autotrader-paper/0.1 by <your reddit username>"
+
+# Replays a recorded JSONL file against the (simulated) clock.
+# Line format: {"source_id","source_kind","at","title","body","url"?,"author"?,"lang"?}
+[[ingest.sources]]
+type = "replay_jsonl"
+id = "replay_news"
+poll_secs = 1
+enabled = false
+path = "data/replay/news.jsonl"
+
+# ---------------------------------------------------------------------------------------
+# Market feeds
+# ---------------------------------------------------------------------------------------
+
+# Deterministic seeded random walk for demos and soak tests.
+[[ingest.feeds]]
+type = "simulated"
+id = "sim"
+poll_secs = 60
+enabled = true
+seed = 42
+history_bars = 60
+half_spread_bps = 5.0
+symbols = [
+  { symbol = "BTCTRY",   start_price = 4000000.0, drift = 0.0, vol = 0.60 },
+  { symbol = "XAUTRY_G", start_price = 5500.0,    drift = 0.0, vol = 0.15 },
+  { symbol = "THYAO",    start_price = 300.0,     drift = 0.0, vol = 0.35 },
+  { symbol = "USDTRY",   start_price = 43.0,      drift = 0.1, vol = 0.10 },
+  { symbol = "US100",    start_price = 21000.0,   drift = 0.0, vol = 0.22 },
+]
+
+# CSV bar replay: symbol,start,open,high,low,close,volume (start = RFC 3339).
+[[ingest.feeds]]
+type = "replay_csv"
+id = "replay_bars"
+poll_secs = 1
+enabled = false
+path = "data/replay/bars.csv"
+half_spread_bps = 5.0
+quote_time = "poll"          # poll | bar_end
+# bar_secs = 3600            # default: inferred per symbol (minimum gap between bars).
+#                            # A bar is only visible once it has ended: no look-ahead.
+
+# Generic exchange ticker poller. PLACEHOLDER URLs and pointers: VERIFY BEFORE USE against
+# the exchange's public-API documentation. Writes a quote and an aggregated bar per poll.
+[[ingest.feeds]]
+type = "json_ticker"
+id = "exchange_ticker"
+poll_secs = 5
+enabled = false
+bar_secs = 60
+# token_env = "EXCHANGE_API_KEY"     # only if the endpoint needs auth
+symbols = [
+  { symbol = "BTCTRY", url = "https://example.invalid/ticker?pair=BTCTRY", price_pointer = "/data/last", bid_pointer = "/data/bid", ask_pointer = "/data/ask", volume_pointer = "/data/volume", time_pointer = "/data/timestamp", time_format = "unix_millis" },
+  { symbol = "ETHTRY", url = "https://example.invalid/ticker?pair=ETHTRY", price_pointer = "/data/last", bid_pointer = "/data/bid", ask_pointer = "/data/ask" },
+]

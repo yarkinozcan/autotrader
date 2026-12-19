@@ -1,0 +1,76 @@
+# Risk engine (Layer 4). Every value shown is the shipped default except where noted.
+# The gatekeeper fails closed: anything not allowed here is rejected.
+[risk]
+# --- freshness ---------------------------------------------------------------------------
+max_signal_age_secs_urgent = 120
+max_signal_age_secs_normal = 1800
+max_quote_age_secs = 900             # while the venue is open
+max_closed_quote_age_secs = 432000   # closed venue: last quote is usable up to 5 days old
+max_clock_skew_secs = 60
+max_spread_fraction = 0.05           # (ask - bid) / mid above this = unreliable quote
+
+# --- portfolio limits --------------------------------------------------------------------
+max_position_weight = 0.25           # |post-trade position| / equity
+max_event_fraction = 0.15            # gross exposure attributed to one event / equity
+max_daily_turnover = 0.5             # per Istanbul day, fraction of equity
+max_orders_per_hour = 20
+cash_reserve_fraction = 0.02         # buys never consume the last 2% of equity in cash
+cooldown_hours = 24                  # no opposite trade on a symbol within this window unless Confirmed
+
+# --- rotation / hedging ------------------------------------------------------------------
+rotation_delay_secs = 30             # rotation buys wait this long after the sale
+allow_short_hedges = false           # hedges create short positions: off by default
+hedge_ratio = 1.0                    # x beta x reduced notional
+
+# --- price protection and expiry ---------------------------------------------------------
+band_urgent = 0.03
+band_normal = 0.01
+ttl_urgent_secs = 1800
+ttl_normal_secs = 86400
+ttl_scheduled_secs = 86400           # counted from not_before
+max_schedule_days = 10
+
+# --- circuit breakers (Istanbul days, weeks start on Monday) -----------------------------
+max_daily_drawdown = 0.03
+max_weekly_drawdown = 0.07
+breaker_mode = "reduce_only"         # or "halted"
+auto_resume = false                  # true: a daily trip clears at the next day, a weekly trip at the next week
+
+# TEFAS publishes one NAV per day, so it needs a long window.
+# (NOT a default: without this, TEFAS signals are rejected as stale after 15 minutes.)
+[risk.max_quote_age_secs_by_venue]
+tefas = 129600                       # 36 h
+
+# Gross exposure per asset group / equity.
+[risk.max_group_weight]
+crypto = 0.30
+bist = 0.60
+
+# --- event-state policy ------------------------------------------------------------------
+# Caps must be ordered rumor <= developing <= confirmed (min_confidence the other way round).
+[risk.state.rumor]
+min_confidence = 0.6
+max_reduce_fraction = 0.30
+allow_increase = false
+max_increase_weight = 0.0
+
+[risk.state.developing]
+min_confidence = 0.5
+max_reduce_fraction = 0.60
+allow_increase = true
+max_increase_weight = 0.03
+
+[risk.state.confirmed]
+min_confidence = 0.4
+max_reduce_fraction = 1.00
+allow_increase = true
+max_increase_weight = 0.08
+
+# --- rotation of reduction proceeds (Developing or Confirmed bearish signals only) -------
+# Keys: technology, monetary_policy, geopolitical, political, regulatory, corporate, macro, other.
+# Fractions of one catalyst's list must sum to <= 1. Symbols must exist in the universe (checked at start-up).
+# NOT a default (the default map is empty).
+[risk.rotation]
+geopolitical    = [{ symbol = "XAUTRY_G", fraction = 0.5 }]
+technology      = [{ symbol = "XAUTRY_G", fraction = 0.5 }]
+monetary_policy = [{ symbol = "FUND_MM",  fraction = 1.0 }]

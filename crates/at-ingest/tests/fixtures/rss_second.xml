@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>TCMB Duyurular</title>
+    <link>https://example.org/tcmb</link>
+    <description>Test fixture, second poll</description>
+    <item>
+      <title>Politika Faizi Hakkında Duyuru</title>
+      <link>https://example.org/tcmb/duyuru-1</link>
+      <guid isPermaLink="false">tcmb-duyuru-1</guid>
+      <pubDate>Wed, 11 Mar 2026 08:30:00 +0300</pubDate>
+      <description>duplicate of first poll</description>
+    </item>
+    <item>
+      <title>Yeni Duyuru</title>
+      <link>https://example.org/tcmb/yeni</link>
+      <guid isPermaLink="false">tcmb-yeni</guid>
+      <pubDate>Wed, 11 Mar 2026 11:00:00 +0300</pubDate>
+      <description>Yeni içerik.</description>
+    </item>
+  </channel>
+</rss>

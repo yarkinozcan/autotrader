@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <title>ArXiv Query: search_query=cat:cs.CR</title>
+  <id>http://arxiv.org/api/test</id>
+  <updated>2026-03-11T00:00:00-04:00</updated>
+  <opensearch:totalResults>2</opensearch:totalResults>
+  <entry>
+    <id>http://arxiv.org/abs/2603.01234v2</id>
+    <updated>2026-03-10T18:00:00Z</updated>
+    <published>2026-03-10T17:00:00Z</published>
+    <title>Breaking ECDSA with
+      a Shor-style Circuit Using Fewer Qubits</title>
+    <summary>We present a resource estimate for attacking secp256k1 ECDSA signatures
+    with fewer than 1500 logical qubits.</summary>
+    <author><name>Ada Example</name></author>
+    <author><name>Bob Sample</name></author>
+    <link href="http://arxiv.org/abs/2603.01234v2" rel="alternate" type="text/html"/>
+    <category term="quant-ph" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CR" scheme="http://arxiv.org/schemas/atom"/>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2603.00001v1</id>
+    <updated>2026-03-09T12:00:00Z</updated>
+    <published>2026-03-09T12:00:00Z</published>
+    <title>Post-quantum Signatures in Practice</title>
+    <summary>A survey.</summary>
+    <author><name>Solo Author</name></author>
+    <link href="http://arxiv.org/abs/2603.00001v1" rel="alternate" type="text/html"/>
+    <category term="cs.CR" scheme="http://arxiv.org/schemas/atom"/>
+  </entry>
+</feed>

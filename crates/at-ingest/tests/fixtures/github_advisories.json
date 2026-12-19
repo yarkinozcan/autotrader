@@ -1,0 +1,32 @@
+[
+  {
+    "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+    "cve_id": "CVE-2026-0001",
+    "html_url": "https://github.com/advisories/GHSA-aaaa-bbbb-cccc",
+    "summary": "ECDSA signature malleability in k256 verification",
+    "description": "A flaw in <code>k256</code> allows &amp; malleable signatures.",
+    "severity": "high",
+    "published_at": "2026-03-10T12:00:00Z",
+    "vulnerabilities": [{"package": {"ecosystem": "rust", "name": "k256"}}]
+  },
+  {
+    "ghsa_id": "GHSA-dddd-eeee-ffff",
+    "cve_id": null,
+    "html_url": "https://github.com/advisories/GHSA-dddd-eeee-ffff",
+    "summary": "Prototype pollution in left-pad-ng",
+    "description": "Unrelated npm issue.",
+    "severity": "moderate",
+    "published_at": "2026-03-10T13:00:00Z",
+    "vulnerabilities": [{"package": {"ecosystem": "npm", "name": "left-pad-ng"}}]
+  },
+  {
+    "ghsa_id": "GHSA-gggg-hhhh-iiii",
+    "cve_id": "CVE-2026-0003",
+    "html_url": "https://github.com/advisories/GHSA-gggg-hhhh-iiii",
+    "summary": "Rust crate leaks memory",
+    "description": "Not crypto related.",
+    "severity": "low",
+    "published_at": "2026-03-10T14:00:00Z",
+    "vulnerabilities": [{"package": {"ecosystem": "rust", "name": "leaky"}}]
+  }
+]

@@ -45,7 +45,8 @@ pub trait MarketData: Send + Sync {
     fn quote(&self, symbol: &str) -> Option<Quote>;
     /// Bars with `from <= start <= to`, ascending.
     fn bars(&self, symbol: &str, from: Timestamp, to: Timestamp) -> Vec<Bar>;
-    /// Close of the last bar starting at or before `at`.
+    /// Last price known at `at`, without look-ahead: the close of the latest bar that had
+    /// ENDED by `at`, or the open of a bar still in progress at `at`.
     fn price_at(&self, symbol: &str, at: Timestamp) -> Option<f64>;
 }
 
@@ -103,9 +104,22 @@ impl MarketData for InMemoryMarketData {
         let v = g.get(symbol)?;
         let idx = v.partition_point(|b| b.start <= at);
         if idx == 0 {
-            None
-        } else {
-            Some(v[idx - 1].close)
+            return None;
+        }
+        let bar = &v[idx - 1];
+        // Bars carry no end time. Infer the bar length as the smallest gap among the last few
+        // bars (overnight and weekend gaps are longer than one bar, never shorter).
+        let len = v[..idx]
+            .windows(2)
+            .rev()
+            .take(3)
+            .map(|w| w[1].start - w[0].start)
+            .filter(|d| *d > chrono::Duration::zero())
+            .min();
+        match len {
+            Some(d) if bar.start + d <= at => Some(bar.close),
+            // In progress, or a lone bar of unknown length: only its open is known.
+            _ => Some(bar.open),
         }
     }
 }
