@@ -1,0 +1,97 @@
+# Tradeable universe. Base currency TRY. Symbols match at_core::testkit::sample_universe().
+# Fund codes FUND_MM / FUND_LTB are placeholders: replace with real TEFAS fund codes you hold.
+[universe]
+base_currency = "TRY"
+
+[[universe.assets]]
+symbol = "BTCTRY"
+class = "crypto"
+venue = "crypto"
+currency = "TRY"
+lot_size = 0.0001
+min_qty = 0.0001
+groups = ["crypto"]
+
+[[universe.assets]]
+symbol = "ETHTRY"
+class = "crypto"
+venue = "crypto"
+currency = "TRY"
+lot_size = 0.001
+min_qty = 0.001
+groups = ["crypto"]
+
+[[universe.assets]]
+symbol = "XAUTRY_G"
+name = "Gold, gram, TRY"
+class = "gold"
+venue = "gold_spot"
+currency = "TRY"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["gold"]
+safe_haven = true
+
+[[universe.assets]]
+symbol = "THYAO"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "airlines", "risk_on"]
+hedge_proxy = { symbol = "US100", beta = 0.5 }
+
+[[universe.assets]]
+symbol = "ASELS"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "defense"]
+
+[[universe.assets]]
+symbol = "TUPRS"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "energy"]
+
+[[universe.assets]]
+symbol = "AKBNK"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "banks", "rate_sensitive"]
+hedge_proxy = { symbol = "US100", beta = 0.4 }
+
+[[universe.assets]]
+symbol = "FUND_MM"
+name = "Money market fund (placeholder code)"
+class = "tefas_fund"
+venue = "tefas"
+currency = "TRY"
+groups = ["tefas", "money_market"]
+safe_haven = true
+
+[[universe.assets]]
+symbol = "FUND_LTB"
+name = "Long-term bond fund (placeholder code)"
+class = "tefas_fund"
+venue = "tefas"
+currency = "TRY"
+groups = ["tefas", "bonds", "rate_sensitive"]
+
+[[universe.assets]]
+symbol = "USDTRY"
+class = "fx"
+venue = "fx"
+currency = "TRY"
+groups = ["fx"]
+
+[[universe.assets]]
+symbol = "US100"
+name = "US tech index future proxy"
+class = "us_future"
+venue = "cme_globex"
+currency = "USD"
+lot_size = 0.1
+min_qty = 0.1
+groups = ["us_futures"]
