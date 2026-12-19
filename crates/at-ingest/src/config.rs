@@ -4,6 +4,7 @@
 //! (`token_env`) which the factory resolves when the adapter is built.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use at_core::SourceKind;
 use serde::{Deserialize, Serialize};
@@ -133,6 +134,8 @@ pub enum SourceConfig {
     XRecentSearch(XRecentSearchConfig),
     Reddit(RedditConfig),
     ReplayJsonl(ReplayJsonlConfig),
+    Bluesky(BlueskyConfig),
+    TelegramUser(TelegramUserConfig),
 }
 
 impl SourceConfig {
@@ -147,6 +150,8 @@ impl SourceConfig {
             SourceConfig::XRecentSearch(c) => &c.id,
             SourceConfig::Reddit(c) => &c.id,
             SourceConfig::ReplayJsonl(c) => &c.id,
+            SourceConfig::Bluesky(c) => &c.id,
+            SourceConfig::TelegramUser(c) => &c.id,
         }
     }
 
@@ -161,6 +166,8 @@ impl SourceConfig {
             SourceConfig::XRecentSearch(c) => c.enabled,
             SourceConfig::Reddit(c) => c.enabled,
             SourceConfig::ReplayJsonl(c) => c.enabled,
+            SourceConfig::Bluesky(c) => c.enabled,
+            SourceConfig::TelegramUser(c) => c.enabled,
         }
     }
 
@@ -175,6 +182,8 @@ impl SourceConfig {
             SourceConfig::XRecentSearch(c) => c.poll_secs,
             SourceConfig::Reddit(c) => c.poll_secs,
             SourceConfig::ReplayJsonl(c) => c.poll_secs,
+            SourceConfig::Bluesky(c) => c.poll_secs,
+            SourceConfig::TelegramUser(c) => c.poll_secs,
         }
     }
 }
@@ -354,6 +363,76 @@ fn default_x_max() -> u32 {
 }
 fn default_x_base() -> String {
     "https://api.x.com/2/tweets/search/recent".to_string()
+}
+
+/// Bluesky accounts through the public AppView API (no account or key needed).
+/// Each account is its own source id: `<id>:<handle>`.
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct BlueskyConfig {
+    pub id: String,
+    #[serde(default = "default_social")]
+    pub source_kind: SourceKind,
+    #[serde(default = "default_poll_180")]
+    pub poll_secs: u64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Handles, e.g. `"someone.bsky.social"` (no `@`).
+    pub accounts: Vec<String>,
+    /// Posts fetched per account per poll (1..=100).
+    #[serde(default = "default_bsky_limit")]
+    pub limit: u32,
+    /// Include reposts of other people's posts (attributed to the original author).
+    #[serde(default)]
+    pub include_reposts: bool,
+    #[serde(default = "default_bsky_base")]
+    pub base_url: String,
+}
+fn default_poll_180() -> u64 {
+    180
+}
+fn default_bsky_limit() -> u32 {
+    25
+}
+fn default_bsky_base() -> String {
+    "https://public.api.bsky.app".to_string()
+}
+
+/// Public Telegram channels read through Telegram's official user API, logged in once with
+/// your own account (`autotrader telegram-login`). Each channel is its own source id:
+/// `<id>:<channel>`.
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct TelegramUserConfig {
+    pub id: String,
+    #[serde(default = "default_social")]
+    pub source_kind: SourceKind,
+    #[serde(default = "default_poll_180")]
+    pub poll_secs: u64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Public channel usernames (the part after `t.me/`), without `@`.
+    pub channels: Vec<String>,
+    /// Messages read per channel per poll (1..=100).
+    #[serde(default = "default_tg_limit")]
+    pub limit: u32,
+    /// Env vars holding the API id and hash from my.telegram.org.
+    #[serde(default = "default_tg_id_env")]
+    pub api_id_env: String,
+    #[serde(default = "default_tg_hash_env")]
+    pub api_hash_env: String,
+    /// Login session written by `autotrader telegram-login`. Anyone holding this file can use
+    /// the Telegram account: keep it private.
+    pub session_file: PathBuf,
+}
+fn default_tg_limit() -> u32 {
+    20
+}
+fn default_tg_id_env() -> String {
+    "TG_API_ID".to_string()
+}
+fn default_tg_hash_env() -> String {
+    "TG_API_HASH".to_string()
 }
 
 /// Reddit `new.json` listings.

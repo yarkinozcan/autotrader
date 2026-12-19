@@ -632,3 +632,142 @@ async fn a_restarted_source_skips_items_it_handled_before() {
     assert_eq!(again.len(), 1);
     assert_eq!(again[0].title, items[1].title);
 }
+
+// ---------------------------------------------------------------- bluesky
+
+const BSKY: &str = r#"
+[[ingest.sources]]
+type = "bluesky"
+id = "bsky"
+accounts = ["@EconReporter.bsky.social", "missing.bsky.social"]
+"#;
+
+#[tokio::test]
+async fn bluesky_reads_each_account_as_its_own_source_and_skips_reposts() {
+    let w = World::new();
+    w.push(
+        "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=econreporter.bsky.social",
+        "bluesky_author_feed_shape.json",
+    );
+    w.http.push(
+        "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=missing.bsky.social",
+        HttpResponse {
+            status: 400,
+            body: "{\"error\":\"InvalidRequest\"}".into(),
+            headers: Default::default(),
+        },
+    );
+    let src = w.source(BSKY);
+    assert_eq!(src.poll_interval().as_secs(), 180);
+    let items = src.poll().await.unwrap();
+    assert_eq!(
+        items.len(),
+        1,
+        "repost and image-only post skipped; failing account tolerated"
+    );
+    let it = &items[0];
+    assert_eq!(it.source_id, "bsky:econreporter.bsky.social");
+    assert_eq!(it.source_kind, SourceKind::Social);
+    assert!(it.title.starts_with("Central bank keeps the policy rate"));
+    assert_eq!(
+        it.url.as_deref(),
+        Some("https://bsky.app/profile/econreporter.bsky.social/post/3kxyzpost1")
+    );
+    assert_eq!(it.lang.as_deref(), Some("en"));
+    // Same feed again: nothing new.
+    w.push(
+        "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=econreporter.bsky.social",
+        "bluesky_author_feed_shape.json",
+    );
+    assert!(src.poll().await.unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------- telegram (user API)
+
+struct FakeChannels(std::sync::Mutex<Vec<Vec<at_ingest::sources::telegram_user::TgMessage>>>);
+
+#[async_trait::async_trait]
+impl at_ingest::sources::telegram_user::ChannelReader for FakeChannels {
+    async fn recent(
+        &self,
+        channel: &str,
+        _limit: usize,
+    ) -> anyhow::Result<Vec<at_ingest::sources::telegram_user::TgMessage>> {
+        anyhow::ensure!(channel != "brokenchannel", "channel unavailable");
+        let mut q = self.0.lock().unwrap();
+        Ok(if q.is_empty() {
+            Vec::new()
+        } else {
+            q.remove(0)
+        })
+    }
+}
+
+#[tokio::test]
+async fn telegram_channels_hand_on_only_new_text_messages() {
+    use at_core::{Clock, Source};
+    use at_ingest::sources::telegram_user::TgMessage;
+    let w = World::new();
+    let now = w.clock.now();
+    let msg = |id, text: &str| TgMessage {
+        id,
+        text: text.into(),
+        date: now,
+    };
+    let fake = std::sync::Arc::new(FakeChannels(std::sync::Mutex::new(vec![
+        vec![
+            msg(10, "Faiz kararı açıklandı: politika faizi sabit"),
+            msg(11, ""),
+            msg(9, "Older message"),
+        ],
+        vec![
+            msg(11, ""),
+            msg(10, "Faiz kararı açıklandı: politika faizi sabit"),
+            msg(12, "Altın rekor kırdı"),
+        ],
+    ])));
+    let cfg: at_ingest::config::TelegramUserConfig = toml::from_str(
+        r#"id = "tg"
+channels = ["@economy_news", "brokenchannel"]
+session_file = "unused.json""#,
+    )
+    .unwrap();
+    let rt = at_ingest::IngestRuntime::new(
+        w.http.clone(),
+        w.clock.clone(),
+        &at_ingest::IngestConfig::default(),
+    );
+    let src = at_ingest::sources::TelegramUserSource::new(&cfg, fake, &rt).unwrap();
+    let first = src.poll().await.unwrap();
+    let titles: Vec<_> = first.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Older message",
+            "Faiz kararı açıklandı: politika faizi sabit"
+        ]
+    );
+    assert_eq!(first[1].source_id, "tg:economy_news");
+    assert_eq!(
+        first[1].url.as_deref(),
+        Some("https://t.me/economy_news/10")
+    );
+    let second = src.poll().await.unwrap();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].title, "Altın rekor kırdı");
+}
+
+#[test]
+fn telegram_channels_are_skipped_until_set_up() {
+    let w = World::new();
+    let toml = r#"
+[[ingest.sources]]
+type = "telegram_user"
+id = "tg"
+channels = ["economy_news"]
+session_file = "does/not/exist.json"
+"#;
+    // No API keys, no login: built without it (a warning), not a start-up failure.
+    let built = w.sources(toml, &|_| Some("123".to_string())).unwrap();
+    assert!(built.is_empty());
+}

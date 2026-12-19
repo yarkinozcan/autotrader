@@ -27,6 +27,7 @@ pub use feeds::{JsonTickerFeed, ReplayCsvFeed, SimulatedFeed};
 pub use runtime::IngestRuntime;
 pub use sources::common::DEDUP_KEY;
 pub use sources::{
-    ArxivSource, GithubAdvisoriesSource, JsonApiSource, RedditSource, ReplayJsonlSource, RssSource,
-    TelegramBotSource, XRecentSearchSource,
+    telegram_login, telegram_logout, ArxivSource, BlueskySource, GithubAdvisoriesSource,
+    GrammersReader, JsonApiSource, LoginPrompt, RedditSource, ReplayJsonlSource, RssSource,
+    TelegramBotSource, TelegramUserSource, XRecentSearchSource,
 };

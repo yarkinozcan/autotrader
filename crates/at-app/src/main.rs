@@ -57,6 +57,16 @@ enum Command {
         #[arg(short, long, default_value = "config/autotrader.toml")]
         config: PathBuf,
     },
+    /// Log in to Telegram once with your own account, to read public channels.
+    TelegramLogin {
+        #[arg(short, long, default_value = "config/autotrader.toml")]
+        config: PathBuf,
+    },
+    /// End the Telegram session (removes it from your Telegram devices) and delete the file.
+    TelegramLogout {
+        #[arg(short, long, default_value = "config/autotrader.toml")]
+        config: PathBuf,
+    },
     /// Print the causal chain (raw item -> event -> signal -> decision -> order -> fill) for any id.
     Trace {
         #[arg(long)]
@@ -105,6 +115,8 @@ async fn main() -> anyhow::Result<()> {
         } => run_replay(&config, journal, report).await,
         Command::TestLlm { config } => test_llm(&config).await,
         Command::Sources { config } => sources(&config),
+        Command::TelegramLogin { config } => telegram_login(&config).await,
+        Command::TelegramLogout { config } => telegram_logout(&config).await,
         Command::Trace { journal, id } => {
             let j = open_existing_journal(&journal)?;
             println!("{}", j.trace(id)?.to_text());
@@ -404,5 +416,81 @@ async fn test_llm(path: &Path) -> anyhow::Result<()> {
     println!("model: {}", out.model);
     println!("answer: {}", serde_json::to_string_pretty(&out.json)?);
     println!("took: {:.1} s", started.elapsed().as_secs_f64());
+    Ok(())
+}
+
+struct ConsolePrompt;
+
+impl at_ingest::LoginPrompt for ConsolePrompt {
+    fn ask(&self, question: &str, secret: bool) -> anyhow::Result<String> {
+        use std::io::Write as _;
+        if secret {
+            return Ok(rpassword::prompt_password(question)?);
+        }
+        print!("{question}");
+        std::io::stdout().flush()?;
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        Ok(line)
+    }
+}
+
+/// The `telegram_user` source of the config and its API id/hash from the environment.
+fn telegram_setup(
+    path: &Path,
+) -> anyhow::Result<(at_ingest::config::TelegramUserConfig, i32, String)> {
+    let cfg = AppConfig::load(path)?;
+    let tg = cfg
+        .ingest
+        .sources
+        .iter()
+        .find_map(|s| match s {
+            at_ingest::SourceConfig::TelegramUser(c) => Some(c.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| anyhow::anyhow!("{} has no telegram_user source", path.display()))?;
+    let api_id = std::env::var(&tg.api_id_env)
+        .ok()
+        .and_then(|v| v.trim().parse::<i32>().ok())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "set {} (the api_id number from my.telegram.org) first",
+                tg.api_id_env
+            )
+        })?;
+    let api_hash = std::env::var(&tg.api_hash_env)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "set {} (the api_hash from my.telegram.org) first",
+                tg.api_hash_env
+            )
+        })?;
+    Ok((tg, api_id, api_hash))
+}
+
+async fn telegram_login(path: &Path) -> anyhow::Result<()> {
+    let (tg, api_id, api_hash) = telegram_setup(path)?;
+    println!(
+        "Logging in to Telegram to read public channels. Your login stays on this computer in"
+    );
+    println!("  {}", tg.session_file.display());
+    println!("Anyone with that file can use your Telegram account: keep it private.\n");
+    let name = at_ingest::telegram_login(api_id, api_hash.trim(), &tg.session_file, &ConsolePrompt)
+        .await?;
+    println!(
+        "\nLogged in as {name}. Restart the engine (update-now.bat) to start reading channels."
+    );
+    Ok(())
+}
+
+async fn telegram_logout(path: &Path) -> anyhow::Result<()> {
+    let (tg, api_id, _) = telegram_setup(path)?;
+    at_ingest::telegram_logout(api_id, &tg.session_file).await?;
+    println!(
+        "Logged out of Telegram and deleted {}.",
+        tg.session_file.display()
+    );
     Ok(())
 }

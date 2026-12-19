@@ -1,0 +1,9 @@
+{"cursor":"2026-03-11T08:00:00.000Z","feed":[
+ {"post":{"uri":"at://did:plc:abc123/app.bsky.feed.post/3kxyzpost1","cid":"bafy1","author":{"did":"did:plc:abc123","handle":"econreporter.bsky.social","displayName":"Econ Reporter"},
+   "record":{"$type":"app.bsky.feed.post","text":"Central bank keeps the policy rate at 38%, says inflation outlook improved","createdAt":"2026-03-11T08:30:00.000Z","langs":["en"]},"indexedAt":"2026-03-11T08:30:01.000Z"}},
+ {"post":{"uri":"at://did:plc:other/app.bsky.feed.post/3kxyzrepost","cid":"bafy2","author":{"did":"did:plc:other","handle":"someoneelse.bsky.social"},
+   "record":{"$type":"app.bsky.feed.post","text":"A post by someone else","createdAt":"2026-03-11T08:20:00.000Z"}},
+  "reason":{"$type":"app.bsky.feed.defs#reasonRepost","by":{"handle":"econreporter.bsky.social"},"indexedAt":"2026-03-11T08:25:00.000Z"}},
+ {"post":{"uri":"at://did:plc:abc123/app.bsky.feed.post/3kxyzimage","cid":"bafy3","author":{"did":"did:plc:abc123","handle":"econreporter.bsky.social"},
+   "record":{"$type":"app.bsky.feed.post","text":"","createdAt":"2026-03-11T08:10:00.000Z"}}}
+]}

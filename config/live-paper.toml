@@ -250,6 +250,31 @@ search_query = "(cat:cs.CR OR cat:quant-ph) AND (all:ECDSA OR all:secp256k1 OR a
 # XAUTRY_G uses PAXG/TRY (one PAXG = one troy ounce of gold), converted to grams.
 # BIST stocks come from the delayed feed below; US100 from Alpaca (needs free account keys).
 # TEFAS funds still have no price source: their signals are recorded and rejected by risk.
+
+# --- Bluesky: free public API, no account needed. Each account is its own source
+# ("bsky:<handle>"). These handles are web domains, which Bluesky only allows for the real owner
+# of that domain, so they cannot be impostors. Checked 2026-12-20.
+[[ingest.sources]]
+type = "bluesky"
+id = "bsky"
+source_kind = "news"
+poll_secs = 180
+accounts = ["reuters.com", "apnews.com", "bloomberg.com", "economist.com"]
+
+# --- Telegram public channels, read with your own Telegram account (free, official API).
+# Skipped until set up: put TG_API_ID and TG_API_HASH (from my.telegram.org) in Windows
+# environment variables and run telegram-login.bat once. Each channel is its own source
+# ("tg:<channel>"). Checked 2026-12-20: whale_alert_io (Whale Alert, ~299k subscribers) and
+# binance_announcements (Binance, verified by Telegram). Add channels you trust here, and give
+# them a weight in [[verify.sources]] below; unknown channels start at the social default (0.3).
+[[ingest.sources]]
+type = "telegram_user"
+id = "tg"
+source_kind = "news"
+poll_secs = 180
+channels = ["whale_alert_io", "binance_announcements"]
+session_file = "data/live/telegram.session.json"   # your login: keep this file private
+
 [[ingest.feeds]]
 type = "json_ticker"
 id = "btcturk"
@@ -567,6 +592,44 @@ cme_globex = 2.0
 fx = 5.0
 us_equity = 1.0                  # US stocks/ETFs (commission-free brokers; covers SEC/FINRA fees)
 
+
+
+# Bluesky accounts (see [[ingest.sources]] "bsky"). Reuters and AP are wire services.
+[[verify.sources]]
+id = "bsky:reuters.com"
+credibility = 0.85
+tier = "primary_agency"
+syndication_group = "reuters"
+can_confirm = true
+
+[[verify.sources]]
+id = "bsky:apnews.com"
+credibility = 0.85
+tier = "primary_agency"
+syndication_group = "ap"
+can_confirm = true
+
+[[verify.sources]]
+id = "bsky:bloomberg.com"
+credibility = 0.8
+tier = "secondary"
+syndication_group = "bloomberg"
+
+[[verify.sources]]
+id = "bsky:economist.com"
+credibility = 0.7
+tier = "secondary"
+
+# Telegram channels (see [[ingest.sources]] "tg").
+[[verify.sources]]
+id = "tg:binance_announcements"
+credibility = 0.8
+tier = "official"           # Binance's own announcements (listings, delistings, maintenance)
+
+[[verify.sources]]
+id = "tg:whale_alert_io"
+credibility = 0.6
+tier = "secondary"          # factual transfer data; what it means for prices is uncertain
 
 # --- Per-account weights for social sources (examples; disabled sources need no entry) ---
 # A social item's source id is "<source id>:<account>", e.g. "x_search:SomeAccount" or

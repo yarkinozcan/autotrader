@@ -133,3 +133,18 @@ that contains the `autotrader` source folder) and double-click `install.bat` onc
 * The play-money portfolio carries over restarts (restored from the last journaled snapshot).
 * Logs are in `logs\`. `resume-trading.bat` lifts a "Stop trading"; `uninstall.bat` removes
   autostart and the icon (data is kept).
+
+## Free social sources: Bluesky and Telegram
+
+* **Bluesky** (`type = "bluesky"`): public API, no account or key. Each account is its own source
+  (`bsky:<handle>`). Prefer domain handles (`reuters.com`): only the domain's owner can use them.
+* **Telegram public channels** (`type = "telegram_user"`): read with your own Telegram account
+  through Telegram's official API (free). One-time setup: create an app at my.telegram.org
+  (API development tools), `setx TG_API_ID ...` and `setx TG_API_HASH ...`, then run
+  `telegram-login.bat` (phone number, then the code Telegram sends you; a two-step password is
+  hidden as you type). The login is stored in `data/live/telegram.session.json`: anyone with that
+  file can use the account, so keep it private. `telegram-logout.bat` ends the session.
+  Until set up, the source is skipped with a warning.
+
+Give each account a starting weight in `[[verify.sources]]` (`bsky:reuters.com`,
+`tg:binance_announcements`); unknown ones start at the social default and learn from outcomes.

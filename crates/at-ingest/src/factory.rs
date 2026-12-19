@@ -93,6 +93,30 @@ pub fn build_sources_seeded(
                 Arc::new(XRecentSearchSource::new(c, token, &rt)?)
             }
             SourceConfig::Reddit(c) => Arc::new(RedditSource::new(c, &rt)?),
+            SourceConfig::Bluesky(c) => Arc::new(crate::sources::BlueskySource::new(c, &rt)?),
+            SourceConfig::TelegramUser(c) => {
+                // Optional until set up: without the API keys or a login it is skipped.
+                let api_id = env(&c.api_id_env).and_then(|v| v.trim().parse::<i32>().ok());
+                let has_hash = env(&c.api_hash_env).is_some_and(|v| !v.trim().is_empty());
+                match api_id {
+                    Some(api_id) if has_hash && c.session_file.exists() => {
+                        let reader = Arc::new(crate::sources::GrammersReader::new(
+                            api_id,
+                            c.session_file.clone(),
+                        ));
+                        Arc::new(crate::sources::TelegramUserSource::new(c, reader, &rt)?)
+                    }
+                    _ => {
+                        tracing::warn!(
+                            source = %c.id,
+                            "skipping Telegram channels: set {} and {} and run telegram-login.bat once",
+                            c.api_id_env,
+                            c.api_hash_env
+                        );
+                        continue;
+                    }
+                }
+            }
             SourceConfig::ReplayJsonl(c) => Arc::new(ReplayJsonlSource::from_file(
                 &c.id,
                 c.poll_secs,
