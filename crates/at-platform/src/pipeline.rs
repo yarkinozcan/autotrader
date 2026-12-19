@@ -178,6 +178,7 @@ pub struct Pipeline {
     state: Mutex<State>,
     journal_failures: AtomicU32,
     stage_errors: AtomicU64,
+    outcomes: Mutex<crate::outcomes::OutcomeTracker>,
 }
 
 fn mode_value(m: TradingMode) -> f64 {
@@ -202,6 +203,7 @@ impl Pipeline {
         let metrics = Arc::new(Metrics::new());
         describe_metrics(&metrics);
         let kill = KillSwitch::new(&cfg.data_dir);
+        let outcomes_cfg = cfg.outcomes.clone();
         let pipeline = Pipeline {
             verifier: parts.verifier,
             reasoner: parts.reasoner,
@@ -232,6 +234,7 @@ impl Pipeline {
             }),
             journal_failures: AtomicU32::new(0),
             stage_errors: AtomicU64::new(0),
+            outcomes: Mutex::new(crate::outcomes::OutcomeTracker::new(outcomes_cfg)),
         };
         if pipeline.kill.is_active() {
             pipeline.set_risk_mode(TradingMode::Halted, "KILL file present at start-up");
@@ -633,6 +636,9 @@ impl Pipeline {
         {
             return;
         }
+        if let Ok(mut o) = self.outcomes.lock() {
+            o.on_update(&update);
+        }
 
         // Event-level risk handling (e.g. unwinding a debunked rumor).
         if let Some(snapshot) = self.fresh_snapshot(&[update.id]).await {
@@ -660,6 +666,10 @@ impl Pipeline {
                 .await
             {
                 continue;
+            }
+            let reference = self.market_data.quote(&signal.symbol).map(|q| q.mid());
+            if let Ok(mut o) = self.outcomes.lock() {
+                o.on_signal(&signal, reference);
             }
             self.observe_latency("signal", received_at);
             // Fresh snapshot per signal: an earlier fill in this loop changes cash and positions.
@@ -827,6 +837,42 @@ impl Pipeline {
         }
     }
 
+    /// Feed resolved events back to the verifier so source credibility learns, and journal each
+    /// verdict as an Info alert linked to the event.
+    async fn learn_from_outcomes(&self) {
+        let now = self.clock.now();
+        let md = self.market_data.clone();
+        let resolutions = match self.outcomes.lock() {
+            Ok(mut o) => o.evaluate(now, |sym| md.quote(sym).map(|q| q.mid())),
+            Err(_) => return,
+        };
+        for r in resolutions {
+            let recorded = self
+                .guard(
+                    "verifier.record_outcome",
+                    &[r.event_id],
+                    self.verifier.record_outcome(r.event_id, r.accurate),
+                )
+                .await
+                .is_some();
+            if recorded {
+                self.metrics.inc("at_outcomes_total", &[]);
+                self.raise(
+                    Severity::Info,
+                    "platform.outcomes",
+                    format!(
+                        "source learning: event judged {} ({})",
+                        if r.accurate { "accurate" } else { "inaccurate" },
+                        r.reason
+                    ),
+                    vec![r.event_id],
+                    None,
+                )
+                .await;
+            }
+        }
+    }
+
     pub(crate) async fn housekeeping(&self, st: &mut TickStats) {
         // Resting scheduled intents, TWAP slices and pending fund orders are held while halted.
         if self.kill.is_active() {
@@ -841,6 +887,8 @@ impl Pipeline {
                 self.record_report(r, None, st).await;
             }
         }
+
+        self.learn_from_outcomes().await;
 
         let Some(snapshot) = self.fresh_snapshot(&[]).await else {
             return;

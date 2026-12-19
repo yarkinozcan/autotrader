@@ -80,3 +80,29 @@ and export `ANTHROPIC_API_KEY`. The rule-based model is crude and exists for tes
 docker build -t autotrader .
 docker run --rm -v "$PWD/data:/app/data" -e ANTHROPIC_API_KEY autotrader run -c config/autotrader.toml
 ```
+
+## Source credibility: how much each source is trusted
+
+Every source has a starting weight in `[[verify.sources]]` (Fed/ECB 0.98, AA 0.9, BBC 0.8 … an
+unknown social account 0.3). Three things build on it:
+
+1. **The weight decides an event's state.** Several independent, trusted sources make it
+   DEVELOPING or CONFIRMED; one low-weight post stays a RUMOR. Reposts in the same
+   `syndication_group` count once.
+2. **The weight scales trades** (`[risk.credibility_sizing]`). An event backed at or above `full_at`
+   (0.9) trades at full size. At `floor` (0.3) it trades at `min_factor` (25%), linear in between.
+   This is on top of the per-state caps and confidence minimums.
+3. **Weights learn** (`[platform.outcomes]`). When an event is officially denied, its sources lose
+   weight. When it is confirmed, they gain. Unresolved events with signals are judged by the market
+   after `horizon_hours`: a move of the predicted direction and size counts as right, the opposite
+   as wrong, and a small move teaches nothing. Learning is gradual (prior strength 20, so one
+   verdict moves a weight by only a few points). It is saved to `<data_dir>/credibility.json`.
+
+Inspect it at any time (it works while the app is running):
+
+    autotrader sources -c config/live-paper.toml
+
+Social accounts get their own weight: an item from `x_search` account `X` has id `x_search:X`. It is
+looked up exactly first, then as `x_search`, then `kind_defaults.social`. See the commented
+examples in `config/live-paper.toml`. To start a source over, delete its line from
+`credibility.json` while the app is stopped.

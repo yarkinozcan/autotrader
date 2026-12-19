@@ -774,3 +774,41 @@ async fn identical_inputs_give_identical_states() {
     assert!(a.len() >= 5);
     assert_eq!(a, b);
 }
+
+#[tokio::test]
+async fn learned_credibility_survives_export_and_import() {
+    use at_core::Verifier;
+    let clock = std::sync::Arc::new(at_core::SimClock::new(at_core::testkit::t0()));
+    let mut cfg = at_verify::VerifyConfig::default();
+    cfg.sources.push(at_verify::SourceEntry {
+        id: "blog".into(),
+        credibility: 0.5,
+        tier: at_verify::Tier::Secondary,
+        syndication_group: None,
+        can_confirm: false,
+    });
+    let a = at_verify::VerificationEngine::new(cfg.clone(), clock.clone()).unwrap();
+    let item = at_core::testkit::raw_item(
+        "blog",
+        at_core::SourceKind::News,
+        "Central bank to hike rates",
+        "Rate hike expected this month",
+        at_core::testkit::t0(),
+    );
+    let upd = a.process(item).await.unwrap().unwrap();
+    a.record_outcome(upd.event.id, false).await.unwrap();
+    let learned = a.source_weight("blog", at_core::SourceKind::News).unwrap();
+    assert!(learned < 0.5);
+
+    let saved = a.export_credibility().unwrap();
+    let b = at_verify::VerificationEngine::new(cfg, clock).unwrap();
+    assert_eq!(b.import_credibility(&saved).unwrap(), 1);
+    assert_eq!(
+        b.source_weight("blog", at_core::SourceKind::News).unwrap(),
+        learned
+    );
+    let report = b.source_report().unwrap();
+    let row = report.iter().find(|r| r.0 == "blog").unwrap();
+    assert_eq!(row.1, Some(0.5));
+    assert_eq!(row.2, Some(learned));
+}

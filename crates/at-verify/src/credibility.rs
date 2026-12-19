@@ -70,6 +70,30 @@ impl CredibilityBook {
         self.sources.get(source_id).map_or(0.0, Beta::weight)
     }
 
+    /// Every learned belief as `(source_id, [alpha, beta])`, sorted by id.
+    pub fn entries(&self) -> Vec<(String, [f64; 2])> {
+        self.sources
+            .iter()
+            .map(|(k, b)| (k.clone(), [b.alpha, b.beta]))
+            .collect()
+    }
+
+    /// Restore a learned belief (from [`CredibilityBook::entries`]). Invalid values are ignored.
+    pub fn restore(&mut self, source_id: &str, alpha: f64, beta: f64) -> bool {
+        if alpha.is_finite()
+            && beta.is_finite()
+            && alpha >= 0.0
+            && beta >= 0.0
+            && alpha + beta > 0.0
+        {
+            self.sources
+                .insert(source_id.to_string(), Beta { alpha, beta });
+            true
+        } else {
+            false
+        }
+    }
+
     /// Record an outcome for `source_id` (no-op if unknown).
     pub fn update(&mut self, source_id: &str, accurate: bool) {
         if let Some(b) = self.sources.get_mut(source_id) {

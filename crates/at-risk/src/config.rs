@@ -189,6 +189,65 @@ pub struct RiskConfig {
     pub breaker_mode: TradingMode,
     /// When true, a tripped breaker resets at the next Istanbul day (daily) or week (weekly).
     pub auto_resume: bool,
+
+    // --- source backing --------------------------------------------------------------------
+    /// Scale trade size by how well the event is backed (combined source credibility).
+    pub credibility_sizing: CredibilitySizing,
+}
+
+/// Size multiplier from an event's combined source credibility `c`:
+/// `c <= floor` -> `min_factor`; `c >= full_at` -> 1; linear in between.
+/// A story backed only by weak sources trades a fraction of what a well-backed one does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CredibilitySizing {
+    pub enabled: bool,
+    pub floor: f64,
+    pub full_at: f64,
+    pub min_factor: f64,
+}
+
+impl Default for CredibilitySizing {
+    fn default() -> Self {
+        CredibilitySizing {
+            enabled: true,
+            floor: 0.3,
+            full_at: 0.9,
+            min_factor: 0.25,
+        }
+    }
+}
+
+impl CredibilitySizing {
+    /// Multiplier in `[min_factor, 1]`; 1 when disabled. Non-finite credibility counts as `floor`.
+    pub fn factor(&self, credibility: f64) -> f64 {
+        if !self.enabled {
+            return 1.0;
+        }
+        let c = if credibility.is_finite() {
+            credibility
+        } else {
+            self.floor
+        };
+        if c >= self.full_at {
+            1.0
+        } else if c <= self.floor {
+            self.min_factor
+        } else {
+            self.min_factor
+                + (1.0 - self.min_factor) * (c - self.floor) / (self.full_at - self.floor)
+        }
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        frac("credibility_sizing.floor", self.floor)?;
+        frac("credibility_sizing.full_at", self.full_at)?;
+        open_frac("credibility_sizing.min_factor", self.min_factor)?;
+        if self.full_at <= self.floor {
+            anyhow::bail!("risk.credibility_sizing.full_at must be above floor");
+        }
+        Ok(())
+    }
 }
 
 impl Default for RiskConfig {
@@ -227,6 +286,7 @@ impl Default for RiskConfig {
             max_weekly_drawdown: 0.07,
             breaker_mode: TradingMode::ReduceOnly,
             auto_resume: false,
+            credibility_sizing: CredibilitySizing::default(),
         }
     }
 }
@@ -267,6 +327,7 @@ impl RiskConfig {
 
     /// Reject every configuration that could make the gatekeeper unsafe or incoherent.
     pub fn validate(&self) -> anyhow::Result<()> {
+        self.credibility_sizing.validate()?;
         positive(
             "max_signal_age_secs_urgent",
             self.max_signal_age_secs_urgent,
@@ -532,5 +593,47 @@ mod tests {
         c.max_quote_age_secs_by_venue.insert("tefas".into(), 99);
         assert_eq!(c.quote_age_limit(Venue::Tefas), 99);
         assert_eq!(c.quote_age_limit(Venue::Bist), 900);
+    }
+}
+
+#[cfg(test)]
+mod credibility_sizing_tests {
+    use super::CredibilitySizing;
+
+    #[test]
+    fn factor_is_monotonic_and_bounded() {
+        let c = CredibilitySizing::default();
+        assert_eq!(c.factor(0.1), 0.25);
+        assert_eq!(c.factor(0.3), 0.25);
+        assert_eq!(c.factor(0.9), 1.0);
+        assert_eq!(c.factor(1.0), 1.0);
+        assert!((c.factor(0.6) - 0.625).abs() < 1e-12);
+        assert_eq!(c.factor(f64::NAN), 0.25);
+        let off = CredibilitySizing {
+            enabled: false,
+            ..CredibilitySizing::default()
+        };
+        assert_eq!(off.factor(0.0), 1.0);
+        let mut prev = 0.0;
+        for i in 0..=100 {
+            let f = c.factor(i as f64 / 100.0);
+            assert!(f >= prev && (0.25..=1.0).contains(&f));
+            prev = f;
+        }
+    }
+
+    #[test]
+    fn invalid_settings_rejected() {
+        let bad = CredibilitySizing {
+            floor: 0.9,
+            full_at: 0.5,
+            ..CredibilitySizing::default()
+        };
+        assert!(bad.validate().is_err());
+        let zero = CredibilitySizing {
+            min_factor: 0.0,
+            ..CredibilitySizing::default()
+        };
+        assert!(zero.validate().is_err());
     }
 }

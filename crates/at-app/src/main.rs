@@ -52,6 +52,11 @@ enum Command {
         #[arg(short, long, default_value = "config/autotrader.toml")]
         config: PathBuf,
     },
+    /// Show every news source's starting weight and what it has learned so far.
+    Sources {
+        #[arg(short, long, default_value = "config/autotrader.toml")]
+        config: PathBuf,
+    },
     /// Print the causal chain (raw item -> event -> signal -> decision -> order -> fill) for any id.
     Trace {
         #[arg(long)]
@@ -99,6 +104,7 @@ async fn main() -> anyhow::Result<()> {
             report,
         } => run_replay(&config, journal, report).await,
         Command::TestLlm { config } => test_llm(&config).await,
+        Command::Sources { config } => sources(&config),
         Command::Trace { journal, id } => {
             let j = open_existing_journal(&journal)?;
             println!("{}", j.trace(id)?.to_text());
@@ -169,10 +175,39 @@ async fn run(path: &Path) -> anyhow::Result<()> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let system = build(&cfg, clock, default_http()?, None)?;
     tracing::info!(journal = %system.journal_path.display(), "starting paper trading");
+    let cred_path = at_app::credibility_path(&cfg);
+    match at_app::load_credibility(&system, &cred_path) {
+        Ok(n) => {
+            tracing::info!(sources = n, path = %cred_path.display(), "loaded learned source weights")
+        }
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "could not load learned source weights; starting from priors")
+        }
+    }
 
     let (tx, rx) = tokio::sync::watch::channel(false);
     let ops = tokio::spawn(at_platform::serve(system.pipeline.clone(), rx.clone()));
-    let main_loop = tokio::spawn(system.pipeline.clone().run(rx));
+    let main_loop = tokio::spawn(system.pipeline.clone().run(rx.clone()));
+
+    // Save learned source weights every 5 minutes and at shutdown.
+    let saver = {
+        let verifier = system.verifier.clone();
+        let path = cred_path.clone();
+        let mut rx = rx.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(300));
+            every.tick().await;
+            loop {
+                tokio::select! {
+                    _ = every.tick() => {}
+                    _ = rx.changed() => break,
+                }
+                if let Err(e) = save_weights(&verifier, &path) {
+                    tracing::warn!(error = %format!("{e:#}"), "could not save learned source weights");
+                }
+            }
+        })
+    };
 
     tokio::signal::ctrl_c()
         .await
@@ -181,6 +216,48 @@ async fn run(path: &Path) -> anyhow::Result<()> {
     let _ = tx.send(true);
     main_loop.await.context("main loop task")??;
     ops.await.context("ops task")??;
+    let _ = saver.await;
+    at_app::save_credibility(&system, &cred_path)?;
+    tracing::info!(path = %cred_path.display(), "saved learned source weights");
+    Ok(())
+}
+
+fn save_weights(verifier: &at_verify::VerificationEngine, path: &Path) -> anyhow::Result<()> {
+    let saved = verifier.export_credibility()?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&saved)?)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn sources(path: &Path) -> anyhow::Result<()> {
+    let cfg = AppConfig::load(path)?;
+    let tmp = std::env::temp_dir().join(format!(
+        "autotrader-sources-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let clock: Arc<dyn Clock> = Arc::new(SimClock::new(SystemClock.now()));
+    let built = build(&cfg, clock, default_http()?, Some(tmp.clone()));
+    let _ = std::fs::remove_file(&tmp);
+    let system = built?;
+    let cred_path = at_app::credibility_path(&cfg);
+    let restored = at_app::load_credibility(&system, &cred_path)?;
+    println!(
+        "learned weights: {} sources from {}",
+        restored,
+        cred_path.display()
+    );
+    println!("{:<34} {:>8} {:>8}  change", "source", "start", "learned");
+    for (id, prior, learned) in system.verifier.source_report()? {
+        let fmt = |v: Option<f64>| v.map_or("-".to_string(), |x| format!("{x:.3}"));
+        let change = match (prior, learned) {
+            (Some(p), Some(l)) if (l - p).abs() >= 0.0005 => format!("{:+.3}", l - p),
+            (_, Some(_)) => "no change".into(),
+            _ => "not seen yet".into(),
+        };
+        println!("{id:<34} {:>8} {:>8}  {change}", fmt(prior), fmt(learned));
+    }
+    println!("\n(start = configured weight; learned = current belief after confirmed, denied or market-judged events)");
     Ok(())
 }
 

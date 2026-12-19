@@ -358,6 +358,17 @@ backoff_max_secs = 300
 alert_rate_limit_secs = 300        # identical alerts are suppressed for this long
 notify_timeout_secs = 10
 
+[platform.outcomes]
+# Source learning: after the fact, decide whether an event's sources were right and adjust
+# each source's weight. Learned weights are saved to <data_dir>/credibility.json every 5 minutes
+# and on Ctrl+C, and loaded on the next start. See them with:  autotrader sources -c <config>
+enabled = true
+horizon_hours = 24        # unresolved events with signals are judged by the market after this long
+min_move = 0.01           # the price must move at least 1% to count as the market agreeing/disagreeing
+expected_fraction = 0.5   # ...and at least half the move the signal expected
+max_age_days = 7          # quiet events (no signals, never confirmed/denied) are forgotten
+max_tracked = 5000
+
 [platform.notifiers.log]
 enabled = true
 min_severity = "warning"              # info | warning | critical

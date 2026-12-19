@@ -407,7 +407,8 @@ impl<'a> Planner<'a> {
                         ),
                     ));
                 }
-                let raw = reduce_quantity(held, policy.max_reduce_fraction, s.confidence);
+                let backing = cfg.credibility_sizing.factor(s.event_credibility);
+                let raw = reduce_quantity(held, policy.max_reduce_fraction, s.confidence) * backing;
                 let qty = round_within(asset, raw, held);
                 if qty <= 0.0 {
                     return Err(self.tr.fail(
@@ -420,7 +421,7 @@ impl<'a> Planner<'a> {
                 }
                 self.tr.pass(
                     "sizing",
-                    format!("reduce {qty} of {held} {} = held {held} x fraction {:.2} x confidence {:.3} (raw {raw:.8})", asset.symbol, policy.max_reduce_fraction, s.confidence),
+                    format!("reduce {qty} of {held} {} = held {held} x fraction {:.2} x confidence {:.3} x backing {backing:.2} (raw {raw:.8})", asset.symbol, policy.max_reduce_fraction, s.confidence),
                 );
                 self.tr.pass(
                     "limits",
@@ -438,8 +439,10 @@ impl<'a> Planner<'a> {
             }
             Direction::Bullish => {
                 let band = self.band(s.urgency);
+                let backing = cfg.credibility_sizing.factor(s.event_credibility);
                 let value =
-                    increase_value(self.pf.equity, policy.max_increase_weight, s.confidence);
+                    increase_value(self.pf.equity, policy.max_increase_weight, s.confidence)
+                        * backing;
                 let worst_unit = priced.unit_base() * (1.0 + band);
                 let want = value / worst_unit;
                 let desired = round_within(asset, want, want);
@@ -454,7 +457,7 @@ impl<'a> Planner<'a> {
                 self.tr.pass(
                     "sizing",
                     format!(
-                        "buy up to {desired} {} = {:.3}% target weight x confidence {:.3} x equity {:.2} = {value:.2}; cash available {cash_room:.2} after {:.1}% reserve",
+                        "buy up to {desired} {} = {:.3}% target weight x confidence {:.3} x backing {backing:.2} x equity {:.2} = {value:.2}; cash available {cash_room:.2} after {:.1}% reserve",
                         asset.symbol, policy.max_increase_weight * 100.0, s.confidence, self.pf.equity, cfg.cash_reserve_fraction * 100.0
                     ),
                 );

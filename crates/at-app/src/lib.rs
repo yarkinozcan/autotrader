@@ -6,4 +6,6 @@ pub mod replay;
 pub mod wiring;
 
 pub use config::{AppConfig, ReplayConfig, SeedPosition};
-pub use wiring::{build, default_http, System};
+pub use wiring::{
+    build, credibility_path, default_http, load_credibility, save_credibility, System,
+};

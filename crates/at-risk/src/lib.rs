@@ -18,5 +18,8 @@ mod state;
 mod trace;
 
 pub use breaker::{istanbul_day, istanbul_week_start};
-pub use config::{catalyst_key, venue_key, RiskConfig, RotationTarget, StatePolicies, StatePolicy};
+pub use config::{
+    catalyst_key, venue_key, CredibilitySizing, RiskConfig, RotationTarget, StatePolicies,
+    StatePolicy,
+};
 pub use engine::RiskEngine;

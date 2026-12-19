@@ -264,6 +264,8 @@ impl ReasoningEngine {
                 confidence,
                 expected_move: a.expected_move,
                 event_state: ev.state,
+                event_credibility: ev.credibility,
+                independent_sources: ev.independent_sources,
                 catalyst: triage.catalyst,
                 horizon: a.horizon,
                 urgency,

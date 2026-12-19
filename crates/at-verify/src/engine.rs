@@ -186,6 +186,9 @@ pub struct VerificationEngine {
     state: Mutex<State>,
 }
 
+/// `(source id, configured weight, learned weight)` as shown by `autotrader sources`.
+pub type SourceWeight = (String, Option<f64>, Option<f64>);
+
 impl VerificationEngine {
     /// Build an engine with the default [`HashingEmbedder`] (using `cfg.concepts`).
     ///
@@ -234,6 +237,53 @@ impl VerificationEngine {
             return Ok(seen);
         }
         Ok(self.registry.resolve(source_id, kind).prior)
+    }
+
+    /// Learned source beliefs, for saving across restarts: `source_id -> [alpha, beta]`.
+    pub fn export_credibility(&self) -> anyhow::Result<BTreeMap<String, [f64; 2]>> {
+        Ok(self.lock()?.book.entries().into_iter().collect())
+    }
+
+    /// Restore beliefs saved by [`VerificationEngine::export_credibility`]. Entries with invalid
+    /// numbers are skipped. Returns how many were restored.
+    pub fn import_credibility(&self, saved: &BTreeMap<String, [f64; 2]>) -> anyhow::Result<usize> {
+        let mut st = self.lock()?;
+        Ok(saved
+            .iter()
+            .filter(|(id, [a, b])| st.book.restore(id, *a, *b))
+            .count())
+    }
+
+    /// `(source_id, configured prior, learned weight)` for every registered or seen source,
+    /// sorted by id. The prior is `None` for a source matched by no registry entry (exact id or
+    /// the part before ':'); `learned` is `None` for a source never seen.
+    pub fn source_report(&self) -> anyhow::Result<Vec<SourceWeight>> {
+        let st = self.lock()?;
+        let learned: BTreeMap<String, f64> = st
+            .book
+            .entries()
+            .into_iter()
+            .map(|(id, [a, b])| (id, if a + b > 0.0 { a / (a + b) } else { 0.0 }))
+            .collect();
+        let mut ids: BTreeSet<String> = learned.keys().cloned().collect();
+        ids.extend(self.cfg.sources.iter().map(|e| e.id.clone()));
+        let prior_of = |id: &str| {
+            let family = id.split(':').next().unwrap_or(id);
+            self.cfg
+                .sources
+                .iter()
+                .find(|e| e.id == id)
+                .or_else(|| self.cfg.sources.iter().find(|e| e.id == family))
+                .map(|e| e.credibility)
+        };
+        Ok(ids
+            .into_iter()
+            .map(|id| {
+                let p = prior_of(&id);
+                let l = learned.get(&id).copied();
+                (id, p, l)
+            })
+            .collect())
     }
 
     /// Number of events currently in the active window.

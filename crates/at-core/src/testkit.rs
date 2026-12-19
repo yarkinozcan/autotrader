@@ -324,6 +324,8 @@ pub fn sample_signal(
         confidence,
         expected_move: 0.05,
         event_state: state,
+        event_credibility: 1.0,
+        independent_sources: 1,
         catalyst: CatalystType::Geopolitical,
         horizon: TimeHorizon::Days,
         urgency: Urgency::Normal,

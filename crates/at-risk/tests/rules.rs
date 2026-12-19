@@ -1499,3 +1499,44 @@ fn scheduled_debunk_unwind_uses_wide_band() {
     let d = h.engine.on_event_update(&debunk(ev), &p).unwrap();
     assert!((intent(&d, IntentKind::Unwind, "THYAO").limit_price.unwrap() - 270.0).abs() < 1e-9);
 }
+
+#[test]
+fn weakly_backed_events_trade_smaller() {
+    // Same signal, different backing: a story from weak sources trades a fraction of the size.
+    let strong = default_harness();
+    let mut s = sig("THYAO", Direction::Bearish, EventState::Developing, 1.0);
+    s.event_credibility = 0.95;
+    let d = strong.engine.evaluate(&s, &pf());
+    assert_eq!(intent(&d, IntentKind::Reduce, "THYAO").quantity, 300.0); // 500 x 0.6 x 1.0 x 1.0
+
+    let weak = default_harness();
+    let mut s = sig("THYAO", Direction::Bearish, EventState::Developing, 1.0);
+    s.event_credibility = 0.6; // factor 0.625
+    let d = weak.engine.evaluate(&s, &pf());
+    assert_eq!(intent(&d, IntentKind::Reduce, "THYAO").quantity, 187.0); // 300 x 0.625 = 187.5 -> lot 1
+    assert!(check(&d, "sizing").detail.contains("backing 0.62"));
+
+    // Buys scale the same way.
+    let a = default_harness();
+    let mut s = sig("ASELS", Direction::Bullish, EventState::Confirmed, 1.0);
+    s.event_credibility = 1.0;
+    let full = intent(&a.engine.evaluate(&s, &pf()), IntentKind::Increase, "ASELS").quantity;
+    let b = default_harness();
+    s.event_credibility = 0.3; // floor: factor 0.25
+    let quarter = intent(&b.engine.evaluate(&s, &pf()), IntentKind::Increase, "ASELS").quantity;
+    assert!(
+        quarter < full * 0.3 && quarter > 0.0,
+        "full {full}, weak {quarter}"
+    );
+
+    // Disabled: no scaling.
+    let mut cfg = test_config();
+    cfg.credibility_sizing.enabled = false;
+    let off = harness(cfg);
+    let mut s = sig("THYAO", Direction::Bearish, EventState::Developing, 1.0);
+    s.event_credibility = 0.3;
+    assert_eq!(
+        intent(&off.engine.evaluate(&s, &pf()), IntentKind::Reduce, "THYAO").quantity,
+        300.0
+    );
+}

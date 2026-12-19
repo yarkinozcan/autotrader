@@ -231,10 +231,21 @@ pub struct Signal {
     /// Expected absolute price move as a fraction, e.g. 0.05 = 5%.
     pub expected_move: f64,
     pub event_state: EventState,
+    /// Combined credibility of the event's independent sources when the signal was made, in [0, 1].
+    /// Defaults to 1.0 (full backing) when absent, e.g. in journals written before this field existed.
+    #[serde(default = "full_backing")]
+    pub event_credibility: f64,
+    /// Independent sources behind the event when the signal was made.
+    #[serde(default)]
+    pub independent_sources: u32,
     pub catalyst: CatalystType,
     pub horizon: TimeHorizon,
     pub urgency: Urgency,
     pub reasoning: ReasoningTrace,
+}
+
+fn full_backing() -> f64 {
+    1.0
 }
 
 // ---------------------------------------------------------------------------

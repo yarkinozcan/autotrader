@@ -42,6 +42,8 @@ pub struct PlatformConfig {
     pub notify_timeout_secs: u64,
     /// Notification channels.
     pub notifiers: NotifierConfig,
+    /// Learning which sources turn out right (`[platform.outcomes]`).
+    pub outcomes: crate::outcomes::OutcomesConfig,
 }
 
 impl Default for PlatformConfig {
@@ -62,6 +64,7 @@ impl Default for PlatformConfig {
             alert_rate_limit_secs: 300,
             notify_timeout_secs: 10,
             notifiers: NotifierConfig::default(),
+            outcomes: crate::outcomes::OutcomesConfig::default(),
         }
     }
 }
@@ -101,6 +104,7 @@ impl PlatformConfig {
         for (name, v) in positive {
             anyhow::ensure!(v > 0, "platform.{name} must be > 0");
         }
+        self.outcomes.validate()?;
         anyhow::ensure!(
             self.channel_capacity > 0,
             "platform.channel_capacity must be > 0"

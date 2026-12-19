@@ -507,6 +507,11 @@ pub fn test_config(dir: &std::path::Path) -> PlatformConfig {
         reconcile_secs: 300,
         snapshot_secs: 60,
         stage_timeout_secs: 5,
+        // Source learning is covered by its own test; keep the exact-message assertions stable.
+        outcomes: at_platform::OutcomesConfig {
+            enabled: false,
+            ..Default::default()
+        },
         ..PlatformConfig::default()
     }
 }

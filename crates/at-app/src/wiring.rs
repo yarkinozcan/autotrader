@@ -22,6 +22,7 @@ use crate::config::AppConfig;
 /// Everything `main` and the tests need to drive or inspect a running system.
 pub struct System {
     pub pipeline: Arc<Pipeline>,
+    pub verifier: Arc<VerificationEngine>,
     pub executor: Arc<ExecutionEngine>,
     pub risk: Arc<RiskEngine>,
     pub universe: Arc<AssetUniverse>,
@@ -127,7 +128,7 @@ pub fn build(
     let risk_gate: Arc<dyn RiskGate> = risk.clone();
     let exec_dyn: Arc<dyn Executor> = executor.clone();
     let parts = PipelineParts {
-        verifier,
+        verifier: verifier.clone(),
         reasoner,
         risk: risk_gate,
         executor: exec_dyn,
@@ -144,10 +145,38 @@ pub fn build(
         Arc::new(Pipeline::new(parts, cfg.platform.clone()).context("building pipeline")?);
     Ok(System {
         pipeline,
+        verifier,
         executor,
         risk,
         universe,
         market_data: md,
         journal_path,
     })
+}
+
+/// Where learned source weights are kept between runs.
+pub fn credibility_path(cfg: &AppConfig) -> PathBuf {
+    cfg.platform.data_dir.join("credibility.json")
+}
+
+/// Load learned source weights saved by a previous run. A missing file is fine (first run).
+pub fn load_credibility(system: &System, path: &std::path::Path) -> anyhow::Result<usize> {
+    if !path.exists() {
+        return Ok(0);
+    }
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let saved: std::collections::BTreeMap<String, [f64; 2]> =
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    system.verifier.import_credibility(&saved)
+}
+
+/// Save learned source weights atomically (write a temp file, then rename over the old one).
+pub fn save_credibility(system: &System, path: &std::path::Path) -> anyhow::Result<()> {
+    let saved = system.verifier.export_credibility()?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&saved)?)
+        .with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+    Ok(())
 }

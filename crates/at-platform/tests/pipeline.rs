@@ -505,3 +505,39 @@ async fn health_tracks_tick_age() {
     h.advance(1);
     assert!(!h.pipeline.health().ok);
 }
+
+#[tokio::test]
+async fn resolved_events_feed_source_learning() {
+    let h = harness_with(|c| c.outcomes.enabled = true, vec![]);
+    h.item("healthy");
+    h.pipeline.tick().await;
+    let alerts = h.alerts();
+    let learning: Vec<_> = alerts
+        .iter()
+        .filter(|a| a.source == "platform.outcomes")
+        .collect();
+    assert_eq!(learning.len(), 1, "{alerts:#?}");
+    assert!(
+        learning[0].message.contains("judged accurate"),
+        "{}",
+        learning[0].message
+    );
+    assert_eq!(
+        learning[0].related_ids.len(),
+        1,
+        "the verdict links to its event"
+    );
+    assert_eq!(
+        h.pipeline.metrics().counter_value("at_outcomes_total", &[]),
+        1
+    );
+    // Judged once: another tick adds nothing.
+    h.pipeline.tick().await;
+    assert_eq!(
+        h.alerts()
+            .iter()
+            .filter(|a| a.source == "platform.outcomes")
+            .count(),
+        1
+    );
+}
