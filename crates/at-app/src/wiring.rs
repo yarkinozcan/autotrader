@@ -11,7 +11,7 @@ use at_core::{
     MarketData, ReqwestHttp, RiskGate,
 };
 use at_exec::{ExecutionEngine, PaperBroker, StandardCalendar};
-use at_ingest::{build_feeds, build_sources};
+use at_ingest::build_feeds;
 use at_platform::{Journal, Pipeline, PipelineParts};
 use at_reason::{build_llm, LlmProvider, ReasoningEngine};
 use at_risk::RiskEngine;
@@ -66,8 +66,24 @@ pub fn build(
         StandardCalendar::new(cfg.execution.calendar.clone()).context("building calendar")?,
     );
 
-    let sources =
-        build_sources(&cfg.ingest, http.clone(), clock.clone()).context("building sources")?;
+    // Open the journal first: the sources start knowing which items were already handled.
+    std::fs::create_dir_all(&cfg.platform.data_dir)
+        .with_context(|| format!("creating data dir {}", cfg.platform.data_dir.display()))?;
+    let journal_path = journal_override
+        .or_else(|| cfg.platform.journal_path.clone())
+        .unwrap_or_else(|| cfg.platform.data_dir.join("journal.sqlite"));
+    let journal = Journal::open(&journal_path)
+        .with_context(|| format!("opening journal {}", journal_path.display()))?;
+    let seen = seen_keys_from_journal(&journal, cfg.ingest.seen_capacity)
+        .context("reading already-handled items from the journal")?;
+    let sources = at_ingest::build_sources_seeded(
+        &cfg.ingest,
+        http.clone(),
+        clock.clone(),
+        &at_ingest::process_env,
+        seen,
+    )
+    .context("building sources")?;
     let feeds = build_feeds(&cfg.ingest, http.clone(), clock.clone()).context("building feeds")?;
 
     let verifier = Arc::new(
@@ -118,14 +134,6 @@ pub fn build(
         )
         .context("building execution engine")?,
     );
-
-    std::fs::create_dir_all(&cfg.platform.data_dir)
-        .with_context(|| format!("creating data dir {}", cfg.platform.data_dir.display()))?;
-    let journal_path = journal_override
-        .or_else(|| cfg.platform.journal_path.clone())
-        .unwrap_or_else(|| cfg.platform.data_dir.join("journal.sqlite"));
-    let journal = Journal::open(&journal_path)
-        .with_context(|| format!("opening journal {}", journal_path.display()))?;
 
     let risk_gate: Arc<dyn RiskGate> = risk.clone();
     let exec_dyn: Arc<dyn Executor> = executor.clone();
@@ -305,4 +313,73 @@ pub fn load_pending(
         out.push(p);
     }
     Ok(out)
+}
+
+/// Dedup keys of the items already in the journal, by source id (newest `per_source` kept), so
+/// a restarted source does not hand the same items to the pipeline again.
+fn seen_keys_from_journal(
+    journal: &Journal,
+    per_source: usize,
+) -> anyhow::Result<std::collections::BTreeMap<String, Vec<String>>> {
+    let mut out: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    // Newest first, so the per-source cap keeps the most recent keys.
+    for e in journal.tail(Some("raw_item"), 50_000)?.into_iter().rev() {
+        let item = &e.payload["data"];
+        let Some(source) = item["source_id"].as_str() else {
+            continue;
+        };
+        let family = source.split(':').next().unwrap_or(source).to_string();
+        let keys = out.entry(family).or_default();
+        if keys.len() >= per_source {
+            continue;
+        }
+        match item["metadata"][at_ingest::DEDUP_KEY].as_str() {
+            Some(k) => keys.push(k.to_string()),
+            // Items journaled before keys were stored: their link was usually the key.
+            None => {
+                if let Some(u) = item["url"].as_str() {
+                    keys.push(u.to_string());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Rebuild the verifier's story memory from the journal (items of the last `window_hours`, each
+/// with the story id it got), so stories continue across a restart instead of starting over.
+pub fn warm_start_verifier(
+    system: &System,
+    window_hours: u32,
+) -> anyhow::Result<at_verify::WarmStart> {
+    let journal = system.pipeline.journal();
+    let since = system.pipeline.clock().now() - chrono::Duration::hours(i64::from(window_hours));
+    let mut event_of: std::collections::HashMap<at_core::Id, at_core::Id> = Default::default();
+    for e in journal.tail(Some("event_update"), 100_000)? {
+        if e.at < since {
+            continue;
+        }
+        if let Ok(at_core::PipelineMessage::EventUpdate(u)) = e.message() {
+            event_of.insert(u.trigger_item.id, u.event.id);
+        }
+    }
+    let mut history = Vec::new();
+    for e in journal.tail(Some("raw_item"), 100_000)? {
+        if e.at < since {
+            continue;
+        }
+        if let Ok(at_core::PipelineMessage::RawItem(item)) = e.message() {
+            let event = event_of.get(&item.id).copied();
+            history.push((item, event));
+        }
+    }
+    let mut learned = Vec::new();
+    for e in journal.tail(Some("alert"), 100_000)? {
+        if let Ok(at_core::PipelineMessage::Alert(a)) = e.message() {
+            if a.source == "platform.outcomes" {
+                learned.extend(a.related_ids.iter().copied());
+            }
+        }
+    }
+    system.verifier.warm_start(history, &learned)
 }

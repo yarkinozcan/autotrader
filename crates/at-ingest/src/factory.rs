@@ -18,7 +18,8 @@ use crate::sources::{
 /// Environment lookup. Injected so tests never touch the process environment.
 pub type EnvLookup<'a> = &'a dyn Fn(&str) -> Option<String>;
 
-fn process_env(name: &str) -> Option<String> {
+/// Reads a variable from the process environment (the default [`EnvLookup`]).
+pub fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
@@ -55,8 +56,20 @@ pub fn build_sources_with_env(
     clock: Arc<dyn Clock>,
     env: EnvLookup<'_>,
 ) -> anyhow::Result<Vec<Arc<dyn Source>>> {
+    build_sources_seeded(cfg, http, clock, env, Default::default())
+}
+
+/// [`build_sources_with_env`] where each source starts with `seen` keys (by source id) already
+/// marked as seen: used after a restart so items still in the feeds are not handled twice.
+pub fn build_sources_seeded(
+    cfg: &IngestConfig,
+    http: Arc<dyn HttpClient>,
+    clock: Arc<dyn Clock>,
+    env: EnvLookup<'_>,
+    seen: std::collections::BTreeMap<String, Vec<String>>,
+) -> anyhow::Result<Vec<Arc<dyn Source>>> {
     cfg.validate()?;
-    let rt = IngestRuntime::new(http, clock, cfg);
+    let rt = IngestRuntime::new(http, clock, cfg).with_seen_seed(seen);
     let mut out: Vec<Arc<dyn Source>> = Vec::new();
     for sc in cfg.sources.iter().filter(|s| s.enabled()) {
         let what = format!("source '{}'", sc.id());

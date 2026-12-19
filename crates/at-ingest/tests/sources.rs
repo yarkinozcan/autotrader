@@ -601,3 +601,34 @@ fn replay_missing_file_fails_at_build_time() {
     let r = w.sources("[[ingest.sources]]\ntype = \"replay_jsonl\"\nid = \"r\"\npath = \"/nonexistent/x.jsonl\"\n", &no_env);
     assert!(r.is_err());
 }
+
+#[tokio::test]
+async fn a_restarted_source_skips_items_it_handled_before() {
+    // First run: both items are new; each carries its dedup key.
+    let w = World::new();
+    w.push("https://example.org/tcmb.xml", "rss_tcmb.xml");
+    let items = w.source(RSS).poll().await.unwrap();
+    assert_eq!(items.len(), 2);
+    let keys: Vec<String> = items
+        .iter()
+        .map(|i| {
+            i.metadata
+                .get(at_ingest::DEDUP_KEY)
+                .cloned()
+                .expect("dedup key stored")
+        })
+        .collect();
+
+    // Restart remembering only the first item: the feed still lists both, only the second is new.
+    let w = World::new();
+    w.push("https://example.org/tcmb.xml", "rss_tcmb.xml");
+    let cfg = at_ingest::IngestConfig::from_toml_str(RSS).unwrap();
+    let mut seen = std::collections::BTreeMap::new();
+    seen.insert("tcmb_press".to_string(), vec![keys[0].clone()]);
+    let src = at_ingest::build_sources_seeded(&cfg, w.http.clone(), w.clock.clone(), &no_env, seen)
+        .unwrap()
+        .remove(0);
+    let again = src.poll().await.unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].title, items[1].title);
+}

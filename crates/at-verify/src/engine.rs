@@ -318,7 +318,22 @@ impl VerificationEngine {
     }
 
     fn process_item(&self, item: RawItem) -> anyhow::Result<Option<EventUpdate>> {
-        let now = self.clock.now();
+        self.process_item_with(item, None)
+    }
+
+    /// `replay`: rebuilding after a restart. The item is processed as of its arrival time, and a
+    /// new event gets the id it had before (`Some(id)`), so trades and outcomes still match it.
+    fn process_item_with(
+        &self,
+        item: RawItem,
+        replay: Option<Option<Id>>,
+    ) -> anyhow::Result<Option<EventUpdate>> {
+        let now = if replay.is_some() {
+            item.received_at
+        } else {
+            self.clock.now()
+        };
+        let forced_id = replay.flatten();
         let src = self.registry.resolve(&item.source_id, item.source_kind);
         let (has_cue, vec) = self.analyse(&item);
         if vec.is_empty() {
@@ -351,6 +366,7 @@ impl VerificationEngine {
             official_denial,
             weight,
             now,
+            forced_id,
         };
 
         let (event, change) = match matched {
@@ -390,7 +406,7 @@ impl VerificationEngine {
         let seq = st.next_seq;
         st.next_seq += 1;
         let mut rec = EventRecord {
-            id: new_id(),
+            id: ctx.forced_id.unwrap_or_else(new_id),
             first_seen: ctx.now,
             last_updated: ctx.now,
             state: EventState::Rumor,
@@ -525,6 +541,51 @@ struct ItemCtx<'a> {
     official_denial: bool,
     weight: f64,
     now: Timestamp,
+    /// Rebuild only: the id this event had before the restart.
+    forced_id: Option<Id>,
+}
+
+/// What [`VerificationEngine::warm_start`] rebuilt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WarmStart {
+    pub items: usize,
+    pub active_events: usize,
+}
+
+impl VerificationEngine {
+    /// Rebuild the story memory after a restart by re-reading the items of the last
+    /// `window_hours` (oldest first), each paired with the event id the journal recorded for it.
+    /// Nothing is emitted: the updates were already journaled and acted on. `outcomes_recorded`
+    /// lists events whose outcome was already learned, so it is never learned twice.
+    pub fn warm_start(
+        &self,
+        history: impl IntoIterator<Item = (RawItem, Option<Id>)>,
+        outcomes_recorded: &[Id],
+    ) -> anyhow::Result<WarmStart> {
+        let mut items = 0;
+        for (item, event_id) in history {
+            self.process_item_with(item, Some(event_id))?;
+            items += 1;
+        }
+        let mut st = self.lock()?;
+        // Expire what is already too old as of now.
+        let now = self.clock.now();
+        st.prune(now, &self.cfg);
+        for id in outcomes_recorded {
+            if let Some(seq) = st.by_id.get(id).copied() {
+                if let Some(rec) = st.events.get_mut(&seq) {
+                    rec.outcome_recorded = true;
+                }
+            }
+            if let Some(a) = st.archive.get_mut(id) {
+                a.outcome_recorded = true;
+            }
+        }
+        Ok(WarmStart {
+            items,
+            active_events: st.events.len(),
+        })
+    }
 }
 
 #[async_trait]

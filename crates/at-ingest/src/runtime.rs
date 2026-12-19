@@ -15,6 +15,9 @@ pub struct IngestRuntime {
     pub seen_capacity: usize,
     pub max_item_age: Option<chrono::Duration>,
     pub user_agent: String,
+    /// Dedup keys already handled before a restart, by source id. Each source starts with these
+    /// marked as seen, so a restart does not re-emit items that are still in the feeds.
+    pub seen_seed: Arc<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
 impl IngestRuntime {
@@ -30,6 +33,13 @@ impl IngestRuntime {
                 .and_then(|s| i64::try_from(s).ok())
                 .and_then(chrono::Duration::try_seconds),
             user_agent: cfg.user_agent.clone(),
+            seen_seed: Arc::default(),
         }
+    }
+
+    /// Start every source with these keys already marked as seen (see `seen_seed`).
+    pub fn with_seen_seed(mut self, seed: std::collections::BTreeMap<String, Vec<String>>) -> Self {
+        self.seen_seed = Arc::new(seed);
+        self
     }
 }

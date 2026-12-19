@@ -12,6 +12,9 @@ use crate::runtime::IngestRuntime;
 use crate::seen::SeenSet;
 use crate::text::{self, MAX_TITLE_CHARS};
 
+/// `RawItem::metadata` key holding the item's dedup key.
+pub const DEDUP_KEY: &str = "dedup_key";
+
 /// An item as extracted by an adapter, before normalisation and dedup.
 #[derive(Debug, Default, Clone)]
 pub struct Candidate {
@@ -48,7 +51,13 @@ impl SourceCore {
             interval: Duration::from_secs(poll_secs.max(1)),
             http: rt.http.clone(),
             clock: rt.clock.clone(),
-            seen: Mutex::new(SeenSet::new(rt.seen_capacity)),
+            seen: Mutex::new({
+                let mut seen = SeenSet::new(rt.seen_capacity);
+                for key in rt.seen_seed.get(id).into_iter().flatten() {
+                    seen.insert(key);
+                }
+                seen
+            }),
             max_body_chars: rt.max_body_chars,
             max_item_age: rt.max_item_age,
         }
@@ -121,6 +130,9 @@ impl SourceCore {
                 Some(ch) => format!("{}:{}", self.id, ch),
                 None => self.id.clone(),
             };
+            // Keep the dedup key with the item, so the next start can mark it as seen.
+            let mut metadata = c.metadata;
+            metadata.insert(DEDUP_KEY.to_string(), key);
             out.push(RawItem {
                 id: new_id(),
                 source_id,
@@ -138,7 +150,7 @@ impl SourceCore {
                     .map(|a| text::clean(&a, 200))
                     .filter(|a| !a.is_empty()),
                 lang: c.lang,
-                metadata: c.metadata,
+                metadata,
             });
         }
         out.sort_by_key(|i| i.published_at.unwrap_or(i.received_at));

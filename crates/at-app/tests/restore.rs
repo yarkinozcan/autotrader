@@ -78,3 +78,76 @@ async fn restart_continues_from_the_saved_portfolio() {
     let rec = second.executor.reconcile().await.unwrap();
     assert!(rec.ok, "{rec:?}");
 }
+
+/// A restart with the same news still in the feeds: nothing is handled twice, and a follow-up
+/// story joins the story it belongs to (same id) instead of starting a new one.
+#[tokio::test]
+async fn restart_does_not_reread_news_or_split_stories() {
+    use at_core::{RawItem, SourceKind, Verifier};
+    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = AppConfig::load(std::path::Path::new("config/live-paper.toml")).unwrap();
+    cfg.platform.data_dir = dir.path().to_path_buf();
+    let journal = dir.path().join("journal.sqlite");
+    let now = SystemClock.now();
+    let make = |t| {
+        let clock: Arc<dyn Clock> = Arc::new(SimClock::new(t));
+        build(
+            &cfg,
+            clock,
+            Arc::new(CannedHttp::default()),
+            Some(journal.clone()),
+        )
+        .unwrap()
+    };
+
+    // Before the restart: a BBC story was read and journaled, with its dedup key.
+    let first = make(now);
+    let mut item = RawItem {
+        id: at_core::new_id(),
+        source_id: "bbc_world".into(),
+        source_kind: SourceKind::News,
+        received_at: now,
+        published_at: Some(now),
+        title: "Central bank raises interest rates by two points".into(),
+        body: "The central bank raised its policy rate by two percentage points on Thursday."
+            .into(),
+        url: Some("https://www.bbc.co.uk/news/rates-1".into()),
+        author: None,
+        lang: Some("en".into()),
+        metadata: Default::default(),
+    };
+    item.metadata.insert(
+        at_ingest::DEDUP_KEY.into(),
+        "https://www.bbc.co.uk/news/rates-1".into(),
+    );
+    first
+        .pipeline
+        .journal()
+        .append(&PipelineMessage::RawItem(item.clone()))
+        .unwrap();
+    let up = first.verifier.process(item.clone()).await.unwrap().unwrap();
+    first
+        .pipeline
+        .journal()
+        .append(&PipelineMessage::EventUpdate(up.clone()))
+        .unwrap();
+    drop(first);
+
+    // After the restart, an hour later.
+    let second = make(now + chrono::Duration::hours(1));
+    let warm = at_app::warm_start_verifier(&second, cfg.verify.window_hours).unwrap();
+    assert_eq!((warm.items, warm.active_events), (1, 1));
+    let follow = RawItem {
+        id: at_core::new_id(),
+        source_id: "aa_en_economy".into(),
+        received_at: now + chrono::Duration::hours(1),
+        title: "Central bank hikes interest rates by two percentage points".into(),
+        url: Some("https://www.aa.com.tr/en/economy/rates".into()),
+        metadata: Default::default(),
+        ..item
+    };
+    let up2 = second.verifier.process(follow).await.unwrap().unwrap();
+    assert_eq!(up2.event.id, up.event.id, "same story, same id");
+    assert_eq!(up2.event.independent_sources, 2);
+}

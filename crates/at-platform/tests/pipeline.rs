@@ -541,3 +541,23 @@ async fn resolved_events_feed_source_learning() {
         1
     );
 }
+
+#[tokio::test]
+async fn slow_news_processing_reads_as_busy_not_dead() {
+    let h = harness();
+    h.pipeline.tick().await;
+    let item = h.item("VERIFIER_SLOW story");
+    let p = h.pipeline.clone();
+    let work = tokio::spawn(async move { p.process_item(item).await });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    // 20 s without a finished cycle (> 3 x 5 s), but an item is in progress: healthy and busy.
+    h.advance(20);
+    let health = h.pipeline.health();
+    assert!(health.busy);
+    assert!(health.ok, "{health:?}");
+    work.await.unwrap();
+    // Done and still no cycle: now it really is stale.
+    let health = h.pipeline.health();
+    assert!(!health.busy);
+    assert!(!health.ok);
+}

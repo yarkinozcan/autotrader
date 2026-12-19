@@ -20,10 +20,12 @@ pub use config::{
     SimulatedConfig, SourceConfig, TelegramBotConfig, TickerSymbol, XRecentSearchConfig,
 };
 pub use factory::{
-    build_feeds, build_feeds_with_env, build_sources, build_sources_with_env, EnvLookup,
+    build_feeds, build_feeds_with_env, build_sources, build_sources_seeded, build_sources_with_env,
+    process_env, EnvLookup,
 };
 pub use feeds::{JsonTickerFeed, ReplayCsvFeed, SimulatedFeed};
 pub use runtime::IngestRuntime;
+pub use sources::common::DEDUP_KEY;
 pub use sources::{
     ArxivSource, GithubAdvisoriesSource, JsonApiSource, RedditSource, ReplayJsonlSource, RssSource,
     TelegramBotSource, XRecentSearchSource,

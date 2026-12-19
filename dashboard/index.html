@@ -200,6 +200,7 @@ async function loadSummary() {
   let label = "Running", kind = "ok";
   if (h.kill_switch_active || h.trading_mode === "halted") { label = "Trading stopped"; kind = "bad"; }
   else if (!h.ok) { label = "Not responding"; kind = "bad"; }
+  else if (h.busy && h.backlog > 0) { label = `Reading news · ${h.backlog} waiting`; kind = "warn"; }
   else if (h.trading_mode === "reduce_only") { label = "Reduce-only"; kind = "warn"; }
   st.className = "pill " + kind;
   st.lastElementChild.textContent = label;

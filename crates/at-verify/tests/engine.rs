@@ -812,3 +812,85 @@ async fn learned_credibility_survives_export_and_import() {
     assert_eq!(row.1, Some(0.5));
     assert_eq!(row.2, Some(learned));
 }
+
+#[tokio::test]
+async fn warm_start_rebuilds_stories_with_their_original_ids() {
+    use at_core::Verifier;
+    let clock = Arc::new(SimClock::new(t0()));
+    let mut c = cfg();
+    c.sources
+        .push(entry("blog", 0.5, Tier::Secondary, None, false));
+    c.sources
+        .push(entry("paper", 0.6, Tier::Secondary, None, false));
+    let before = VerificationEngine::new(c.clone(), clock.clone()).unwrap();
+
+    // Before the restart: a story and an unrelated one, journaled with their event ids.
+    let i1 = raw_item(
+        "blog",
+        SourceKind::News,
+        "Central bank to hike rates in March",
+        "The central bank will raise interest rates next month",
+        t0(),
+    );
+    let i2 = raw_item(
+        "paper",
+        SourceKind::News,
+        "Football club signs new striker",
+        "The club announced a new striker today",
+        t0() + Duration::minutes(5),
+    );
+    let mut history = Vec::new();
+    for it in [i1, i2] {
+        let up = before.process(it.clone()).await.unwrap().unwrap();
+        history.push((it, Some(up.event.id)));
+    }
+    let rate_story = history[0].1.unwrap();
+    // The rate story's outcome was already learned before the restart.
+    before.record_outcome(rate_story, true).await.unwrap();
+
+    // After the restart, one hour later.
+    clock.set(t0() + Duration::hours(1));
+    let after = VerificationEngine::new(c, clock.clone()).unwrap();
+    let warm = after.warm_start(history, &[rate_story]).unwrap();
+    assert_eq!(warm.items, 2);
+    assert_eq!(warm.active_events, 2);
+
+    // A follow-up from another source joins the SAME story (same id), not a new one.
+    let follow = raw_item(
+        "paper",
+        SourceKind::News,
+        "Central bank set to hike interest rates",
+        "Rates to rise next month, the central bank said",
+        t0() + Duration::hours(1),
+    );
+    let up = after.process(follow).await.unwrap().unwrap();
+    assert_eq!(up.event.id, rate_story);
+    assert_ne!(up.change, EventChange::New);
+    assert_eq!(up.event.independent_sources, 2);
+
+    // Its outcome is not learned a second time.
+    let w = after.source_weight("blog", SourceKind::News).unwrap();
+    after.record_outcome(rate_story, true).await.unwrap();
+    assert_eq!(after.source_weight("blog", SourceKind::News).unwrap(), w);
+}
+
+#[tokio::test]
+async fn warm_start_drops_stories_older_than_the_window() {
+    let clock = Arc::new(SimClock::new(t0()));
+    let mut c = cfg();
+    c.sources
+        .push(entry("blog", 0.5, Tier::Secondary, None, false));
+    let old = raw_item(
+        "blog",
+        SourceKind::News,
+        "Central bank to hike rates in March",
+        "The central bank will raise interest rates",
+        t0(),
+    );
+    clock.set(t0() + Duration::hours(i64::from(c.window_hours) + 1));
+    let after = VerificationEngine::new(c, clock).unwrap();
+    let warm = after
+        .warm_start(vec![(old, Some(at_core::new_id()))], &[])
+        .unwrap();
+    assert_eq!((warm.items, warm.active_events), (1, 0));
+}

@@ -30,6 +30,10 @@ impl Verifier for StubVerifier {
         if item.title.starts_with("VERIFIER_ERR") {
             anyhow::bail!("verifier exploded on {}", item.title);
         }
+        if item.title.starts_with("VERIFIER_SLOW") {
+            // Stands in for a slow local-AI call.
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        }
         if item.title.starts_with("VERIFIER_PANIC") {
             panic!("verifier panicked");
         }

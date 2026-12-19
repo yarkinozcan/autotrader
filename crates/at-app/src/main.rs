@@ -196,6 +196,16 @@ async fn run(path: &Path) -> anyhow::Result<()> {
         }
     }
 
+    match at_app::warm_start_verifier(&system, cfg.verify.window_hours) {
+        Ok(w) => tracing::info!(
+            items = w.items,
+            stories = w.active_events,
+            "rebuilt the story memory from the journal"
+        ),
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "could not rebuild the story memory; stories start over")
+        }
+    }
     // Trades that were still waiting when the engine last stopped.
     let pend_path = at_app::pending_path(&cfg);
     match at_app::load_pending(&system, &pend_path) {

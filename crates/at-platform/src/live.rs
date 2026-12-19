@@ -84,14 +84,18 @@ impl Pipeline {
             tokio::select! {
                 biased;
                 _ = wait_shutdown(&mut shutdown) => break,
-                Some(item) = rx.recv() => {
-                    self.process_item(item).await;
-                }
+                // Housekeeping first: scheduled trades, snapshots and drawdown checks must not
+                // wait behind a backlog of news items.
                 _ = tick.tick() => {
                     self.housekeeping_cycle().await;
                 }
                 _ = reconcile.tick() => {
                     self.reconcile().await;
+                }
+                Some(item) = rx.recv() => {
+                    self.set_backlog(rx.len());
+                    self.process_item(item).await;
+                    self.set_backlog(rx.len());
                 }
             }
         }

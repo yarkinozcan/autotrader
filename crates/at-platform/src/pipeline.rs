@@ -119,6 +119,10 @@ pub struct HealthStatus {
     pub kill_switch_active: bool,
     /// Risk gate mode.
     pub trading_mode: TradingMode,
+    /// A news item is being processed right now (local AI calls can take a while).
+    pub busy: bool,
+    /// News items waiting to be processed.
+    pub backlog: usize,
 }
 
 struct SeenSet {
@@ -180,6 +184,8 @@ pub struct Pipeline {
     stage_errors: AtomicU64,
     outcomes: Mutex<crate::outcomes::OutcomeTracker>,
     dashboard_assets: std::sync::OnceLock<Vec<crate::dashboard::AssetInfo>>,
+    busy_since: Mutex<Option<Timestamp>>,
+    backlog: std::sync::atomic::AtomicUsize,
 }
 
 fn mode_value(m: TradingMode) -> f64 {
@@ -237,6 +243,8 @@ impl Pipeline {
             stage_errors: AtomicU64::new(0),
             outcomes: Mutex::new(crate::outcomes::OutcomeTracker::new(outcomes_cfg)),
             dashboard_assets: std::sync::OnceLock::new(),
+            busy_since: Mutex::new(None),
+            backlog: std::sync::atomic::AtomicUsize::new(0),
         };
         if pipeline.kill.is_active() {
             pipeline.set_risk_mode(TradingMode::Halted, "KILL file present at start-up");
@@ -281,6 +289,11 @@ impl Pipeline {
         self.dashboard_assets.get().map_or(&[], Vec::as_slice)
     }
 
+    /// Number of news items waiting to be processed (set by the live loop).
+    pub fn set_backlog(&self, n: usize) {
+        self.backlog.store(n, Ordering::SeqCst);
+    }
+
     /// The live market data cache the feeds write to.
     pub fn market_data(&self) -> &InMemoryMarketData {
         &self.market_data
@@ -304,8 +317,16 @@ impl Pipeline {
             .unwrap_or_else(|p| (p.into_inner().started_at, None));
         let age = (now - last.unwrap_or(started)).num_seconds();
         let max_age = 3 * self.cfg.tick_interval_secs as i64;
+        let busy_since = self.busy_since.lock().map(|b| *b).unwrap_or(None);
+        // Working on an item is healthy as long as it is within the time its stages may take
+        // (verifier + reasoner calls, each capped by stage_timeout_secs).
+        let busy_ok = busy_since.is_some_and(|b| {
+            (now - b).num_seconds() < 3 * self.cfg.stage_timeout_secs as i64 + max_age
+        });
         HealthStatus {
-            ok: age < max_age,
+            ok: age < max_age || busy_ok,
+            busy: busy_since.is_some(),
+            backlog: self.backlog.load(Ordering::SeqCst),
             last_tick_at: last,
             age_secs: age,
             max_age_secs: max_age,
@@ -608,7 +629,13 @@ impl Pipeline {
         let _serial = self.tick_lock.lock().await;
         let errors_before = self.stage_errors.load(Ordering::SeqCst);
         let mut st = TickStats::default();
+        if let Ok(mut b) = self.busy_since.lock() {
+            *b = Some(self.clock.now());
+        }
         self.ingest(item, &mut st).await;
+        if let Ok(mut b) = self.busy_since.lock() {
+            *b = None;
+        }
         st.errors = (self.stage_errors.load(Ordering::SeqCst) - errors_before) as usize;
         st
     }

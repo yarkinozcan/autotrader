@@ -15,5 +15,5 @@ pub mod text;
 
 pub use config::{KindDefaults, SourceEntry, Tier, VerifyConfig};
 pub use embed::{Embedder, HashingEmbedder, SparseVec};
-pub use engine::{SourceWeight, VerificationEngine};
+pub use engine::{SourceWeight, VerificationEngine, WarmStart};
 pub use lexicon::Concept;
