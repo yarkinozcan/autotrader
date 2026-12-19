@@ -13,7 +13,7 @@ use at_core::{CatalystType, Clock, EventUpdate, TimeHorizon, Timestamp};
 use chrono::Duration;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::config::ReasonConfig;
 use crate::graph::{ExposureGraph, Move, Propagation, Seed};
@@ -129,6 +129,34 @@ struct RawPenalty {
 
 // ---- validation -----------------------------------------------------------
 
+/// Confidence in [0, 1]. Small models sometimes answer in percent: [10, 100] is read as percent.
+/// Values in (1, 10) are ambiguous (1.4 could be a typo or 1.4%) and are rejected.
+pub(crate) fn normalize_confidence(v: f64) -> Option<f64> {
+    if !v.is_finite() || v < 0.0 {
+        None
+    } else if v <= 1.0 {
+        Some(v)
+    } else if (10.0..=100.0).contains(&v) {
+        Some(v / 100.0)
+    } else {
+        None
+    }
+}
+
+/// Expected absolute move as a fraction in (0, 0.5]. Values in (0.5, 50] are read as percent
+/// (a 60% move is implausible for this universe, a 0.6% move is not); 0 and anything else is unusable.
+pub(crate) fn normalize_move(v: f64) -> Option<f64> {
+    if !v.is_finite() || v <= 0.0 {
+        None
+    } else if v <= 0.5 {
+        Some(v)
+    } else if v <= 50.0 {
+        Some(v / 100.0)
+    } else {
+        None
+    }
+}
+
 fn in_unit(v: f64) -> bool {
     v.is_finite() && (0.0..=1.0).contains(&v)
 }
@@ -203,21 +231,26 @@ fn validate_specialist(raw: RawSpecialist, candidates: &BTreeSet<String>) -> Vec
             warn!(symbol = %a.symbol, "duplicate specialist assessment dropped");
             continue;
         }
-        if !in_unit(a.confidence)
-            || !a.expected_move.is_finite()
-            || a.expected_move <= 0.0
-            || a.expected_move > 0.5
-        {
-            warn!(symbol = %a.symbol, "specialist assessment with out-of-range numbers dropped");
+        let confidence = normalize_confidence(a.confidence);
+        let expected_move = normalize_move(a.expected_move);
+        let (Some(confidence), Some(expected_move)) = (confidence, expected_move) else {
+            if !a.agree {
+                // A disagreement can never become a signal, so odd numbers on it are harmless.
+                debug!(symbol = %a.symbol, confidence = a.confidence, expected_move = a.expected_move,
+                    "disagreeing assessment with unusable numbers ignored");
+            } else {
+                warn!(symbol = %a.symbol, confidence = a.confidence, expected_move = a.expected_move,
+                    "specialist assessment with out-of-range numbers dropped");
+            }
             continue;
-        }
+        };
         out.insert(
             a.symbol.clone(),
             Assessment {
                 symbol: a.symbol.clone(),
                 agree: a.agree,
-                confidence: a.confidence,
-                expected_move: a.expected_move,
+                confidence,
+                expected_move,
                 horizon: a.horizon,
                 rationale: prompts::clean_line(&a.rationale, 400),
             },
@@ -557,5 +590,31 @@ weight = 0.5
         );
         assert!(!b.try_acquire(t + Duration::minutes(62)));
         assert!(!CallBudget::new(0).try_acquire(t));
+    }
+}
+
+#[cfg(test)]
+mod unit_normalization_tests {
+    use super::{normalize_confidence, normalize_move};
+
+    #[test]
+    fn confidence_accepts_fraction_or_percent() {
+        assert_eq!(normalize_confidence(0.7), Some(0.7));
+        assert_eq!(normalize_confidence(70.0), Some(0.7));
+        assert_eq!(normalize_confidence(1.0), Some(1.0));
+        assert_eq!(normalize_confidence(1.4), None);
+        assert_eq!(normalize_confidence(-0.1), None);
+        assert_eq!(normalize_confidence(150.0), None);
+        assert_eq!(normalize_confidence(f64::NAN), None);
+    }
+
+    #[test]
+    fn move_accepts_fraction_or_percent() {
+        assert_eq!(normalize_move(0.05), Some(0.05));
+        assert_eq!(normalize_move(5.0), Some(0.05));
+        assert_eq!(normalize_move(0.6), Some(0.006));
+        assert_eq!(normalize_move(0.0), None);
+        assert_eq!(normalize_move(75.0), None);
+        assert_eq!(normalize_move(f64::INFINITY), None);
     }
 }

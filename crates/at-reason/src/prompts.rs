@@ -119,7 +119,9 @@ pub fn specialist_system(s: Specialist) -> String {
     format!(
         "You are the {} specialist on an investment council. {} For each candidate asset (the graph already fixed \
          its direction; you cannot change it) say whether you agree the event moves it that way, your confidence in \
-         [0,1], the expected absolute price move as a fraction (0..0.5) and the horizon. Be sceptical of rumors \
+         [0,1], the expected absolute price move as a fraction (0..0.5) and the horizon. Units matter: write a 5% \
+         move as 0.05 and 70% confidence as 0.7, never 5 or 70. If you do not agree, still give your best small \
+         estimate of the move (for example 0.01), not 0. Be sceptical of rumors \
          and of effects that are small relative to normal volatility. Only assess listed candidates. {SAFETY}",
         s.name(),
         s.focus()
