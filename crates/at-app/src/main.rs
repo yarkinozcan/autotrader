@@ -196,6 +196,23 @@ async fn run(path: &Path) -> anyhow::Result<()> {
         }
     }
 
+    // Trades that were still waiting when the engine last stopped.
+    let pend_path = at_app::pending_path(&cfg);
+    match at_app::load_pending(&system, &pend_path) {
+        Ok(p) if !p.is_empty() => {
+            let (back, dropped) = system.pipeline.carry_over(p).await;
+            tracing::info!(
+                resubmitted = back,
+                dropped,
+                "carried waiting trades over the restart"
+            );
+        }
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "could not read the saved waiting trades; they are dropped")
+        }
+    }
+
     let (tx, rx) = tokio::sync::watch::channel(false);
     let ops = tokio::spawn(at_platform::serve(system.pipeline.clone(), rx.clone()));
     let main_loop = tokio::spawn(system.pipeline.clone().run(rx.clone()));
@@ -220,14 +237,48 @@ async fn run(path: &Path) -> anyhow::Result<()> {
         })
     };
 
-    tokio::signal::ctrl_c()
-        .await
-        .context("waiting for Ctrl-C")?;
-    tracing::info!("shutdown requested");
+    // Save the waiting trades every 30 seconds (and at shutdown, below).
+    let pending_saver = {
+        let executor = system.executor.clone();
+        let path = pend_path.clone();
+        let mut rx = rx.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(30));
+            loop {
+                tokio::select! {
+                    _ = every.tick() => {}
+                    _ = rx.changed() => break,
+                }
+                if let Err(e) = at_app::save_pending(&executor, &path).await {
+                    tracing::warn!(error = %format!("{e:#}"), "could not save waiting trades");
+                }
+            }
+        })
+    };
+
+    // Stop on Ctrl+C, or when a RESTART file appears in the data folder (the Windows launcher's
+    // update and resume scripts use it, so the engine saves everything before stopping).
+    let restart_file = cfg.platform.data_dir.join("RESTART");
+    let restart_requested = async {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if restart_file.exists() {
+                let _ = std::fs::remove_file(&restart_file);
+                return;
+            }
+        }
+    };
+    tokio::select! {
+        r = tokio::signal::ctrl_c() => { r.context("waiting for Ctrl-C")?; tracing::info!("shutdown requested"); }
+        _ = restart_requested => tracing::info!("restart requested"),
+    }
     let _ = tx.send(true);
     main_loop.await.context("main loop task")??;
     ops.await.context("ops task")??;
     let _ = saver.await;
+    let _ = pending_saver.await;
+    let waiting = at_app::save_pending(&system.executor, &pend_path).await?;
+    tracing::info!(waiting, path = %pend_path.display(), "saved waiting trades");
     at_app::save_credibility(&system, &cred_path)?;
     tracing::info!(path = %cred_path.display(), "saved learned source weights");
     Ok(())

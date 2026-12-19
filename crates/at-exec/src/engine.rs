@@ -20,8 +20,8 @@ use async_trait::async_trait;
 use at_core::{
     new_id, to_base, AssetUniverse, BrokerAck, BrokerAdapter, BrokerFill, Clock, ExecStatus,
     ExecutionReport, Executor, Fill, Id, IntentKind, MarketCalendar, MarketData, Order,
-    OrderIntent, OrderStatus, OrderType, PortfolioSnapshot, PositionMismatch, ReconcileReport,
-    Timestamp, Urgency, Venue,
+    OrderIntent, OrderStatus, OrderType, PendingIntent, PendingStage, PortfolioSnapshot,
+    PositionMismatch, ReconcileReport, Timestamp, Urgency, Venue,
 };
 use chrono::Duration;
 use tokio::sync::Mutex;
@@ -1297,6 +1297,39 @@ impl Executor for ExecutionEngine {
             &self.universe,
             u32::try_from(open_orders).unwrap_or(u32::MAX),
         )
+    }
+
+    async fn pending(&self) -> Vec<PendingIntent> {
+        let st = self.state.lock().await;
+        let mut out: Vec<PendingIntent> = st
+            .intents
+            .values()
+            .filter_map(|r| {
+                let stage = match r.phase {
+                    Phase::Finished => return None,
+                    Phase::Waiting => PendingStage::WaitingForSale,
+                    Phase::Scheduled => PendingStage::Scheduled,
+                    Phase::Working => PendingStage::Working,
+                };
+                let mut intent = r.intent.clone();
+                let remaining = self
+                    .universe
+                    .get(&intent.symbol)
+                    .map_or(0.0, |a| a.round_qty(intent.quantity - r.filled_qty));
+                if remaining <= 0.0 {
+                    return None;
+                }
+                intent.quantity = remaining;
+                Some(PendingIntent {
+                    intent,
+                    stage,
+                    release_at: r.release_at,
+                    filled_qty: r.filled_qty,
+                })
+            })
+            .collect();
+        out.sort_by_key(|p| (p.intent.created_at, p.intent.id));
+        out
     }
 
     async fn reconcile(&self) -> anyhow::Result<ReconcileReport> {

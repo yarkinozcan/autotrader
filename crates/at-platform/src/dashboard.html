@@ -136,6 +136,11 @@
     <div id="holdings"></div>
   </section>
 
+  <section class="panel" id="pendingPanel" style="display:none">
+    <h2>Waiting trades <span class="right muted">approved, not filled yet</span></h2>
+    <div id="pending"></div>
+  </section>
+
   <section class="panel">
     <h2>Markets <span class="right muted">since the engine started · last 24 h</span></h2>
     <div class="markets" id="markets"></div>
@@ -200,7 +205,7 @@ async function loadSummary() {
   st.lastElementChild.textContent = label;
   st.title = s.kill_reason || "";
   $("halt").disabled = kind === "bad" && label === "Trading stopped";
-  $("updated").textContent = "Updated " + new Date().toLocaleTimeString("tr-TR");
+  $("updated").textContent = "Updated " + new Date().toLocaleTimeString("en-GB");
   if (!s.has_portfolio) {
     $("cards").innerHTML = '<div class="card big"><div class="label">Balance</div><div class="value">Waiting for the first snapshot…</div></div>';
     return;
@@ -211,13 +216,13 @@ async function loadSummary() {
        <div class="sub muted">Cash ${money(s.cash, base)} · Invested ${money(s.invested, base)}</div></div>`,
   ];
   for (const p of s.pnl || []) {
-    const note = p.partial ? `<span title="History is shorter than this period">since ${new Date(p.since).toLocaleDateString("tr-TR")}</span>` : "";
+    const note = p.partial ? `<span title="History is shorter than this period">since ${new Date(p.since).toLocaleDateString("en-GB")}</span>` : "";
     cards.push(`<div class="card"><div class="label">${esc(p.label)}</div>
       <div class="value num ${cls(p.change)}">${signed(p.change, base)}</div>
       <div class="sub num ${cls(p.change)}">${pct(p.pct)} <span class="muted">${note}</span></div></div>`);
   }
-  cards.push(`<div class="card"><div class="label">Open orders</div><div class="value num">${s.open_orders}</div>
-    <div class="sub muted">snapshot ${ago(s.snapshot_at)}</div></div>`);
+  cards.push(`<div class="card"><div class="label">Waiting trades</div><div class="value num">${s.waiting_trades ?? 0}</div>
+    <div class="sub muted">${(s.waiting_trades ?? 0) ? "see Waiting trades below" : "snapshot " + ago(s.snapshot_at)}</div></div>`);
   $("cards").innerHTML = cards.join("");
 
   // holdings
@@ -297,8 +302,8 @@ function drawEquity() {
     grid += `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" stroke="var(--line)"/>
       <text x="${pl - 8}" y="${y + 4}" text-anchor="end" fill="var(--faint)" font-size="11">${esc(money(v, base))}</text>`;
   }
-  const fmtT = (t) => range === "1d" ? new Date(t).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
-    : new Date(t).toLocaleDateString("tr-TR", { day: "2-digit", month: "short" });
+  const fmtT = (t) => range === "1d" ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+    : new Date(t).toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
   grid += `<text x="${pl}" y="${H - 6}" fill="var(--faint)" font-size="11">${esc(fmtT(x0))}</text>
     <text x="${W - pr}" y="${H - 6}" text-anchor="end" fill="var(--faint)" font-size="11">${esc(fmtT(x1))}</text>`;
   box.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 ${W} ${H}">
@@ -317,7 +322,7 @@ function drawEquity() {
     hx.setAttribute("x1", x); hx.setAttribute("x2", x); hx.setAttribute("visibility", "visible");
     hc.setAttribute("cx", x); hc.setAttribute("cy", y); hc.setAttribute("visibility", "visible");
     tip.style.display = "block";
-    tip.innerHTML = `<b class="num">${esc(money(ys[i], base))}</b><br><span class="muted">${esc(new Date(xs[i]).toLocaleString("tr-TR"))}</span>`;
+    tip.innerHTML = `<b class="num">${esc(money(ys[i], base))}</b><br><span class="muted">${esc(new Date(xs[i]).toLocaleString("en-GB"))}</span>`;
     tip.style.left = Math.min(x * r.width / W + 12, r.width - tip.offsetWidth - 4) + "px";
     tip.style.top = Math.max(0, y * r.height / H - 40) + "px";
   };
@@ -383,12 +388,43 @@ async function loadNews() {
   }).join("") : '<div class="empty">No news yet.</div>';
 }
 
+// ---------- waiting trades ----------
+const STAGE_TEXT = { scheduled: "Scheduled", working: "At the broker", waiting_for_sale: "Waiting for its sale" };
+function when(t) {
+  if (!t) return "";
+  const d = new Date(t), now = new Date();
+  const opts = { weekday: "short", hour: "2-digit", minute: "2-digit" };
+  if (d - now > 6 * 86400000 || d < now) Object.assign(opts, { day: "2-digit", month: "short" });
+  return d.toLocaleString("en-GB", opts);
+}
+async function loadPending() {
+  const ps = await get("/api/pending");
+  $("pendingPanel").style.display = ps.length ? "" : "none";
+  if (!ps.length) { $("pending").innerHTML = ""; return; }
+  $("pending").innerHTML = `<table><thead><tr><th>Trade</th><th class="r">Quantity</th><th class="r">Approx. value</th>
+    <th>Status</th><th class="r">Price limit</th><th>Expires</th><th>Because of</th></tr></thead><tbody>` +
+    ps.map((p) => {
+      const buy = p.side === "buy";
+      const status = (STAGE_TEXT[p.stage] || p.stage) + (p.stage === "scheduled" && p.release_at
+        ? ` · tries ${esc(when(p.release_at))}` : "");
+      const filled = p.filled_qty > 0 ? `<div class="name">${num(p.filled_qty, 4)} already filled</div>` : "";
+      return `<tr><td><span class="${buy ? "up" : "down"}">${buy ? "Buy" : "Sell"}</span>
+          <span class="sym"> ${esc(p.symbol)}</span><div class="name">${p.name && p.name !== p.symbol ? esc(p.name) : ""}</div></td>
+        <td class="r num">${num(p.quantity, 4)}${filled}</td>
+        <td class="r num">${num(p.quantity * p.reference_price, 0)} <span class="muted">${esc(p.currency || "")}</span></td>
+        <td>${status}</td>
+        <td class="r num">${p.limit_price == null ? '<span class="muted">market</span>' : (buy ? "≤ " : "≥ ") + num(p.limit_price)}</td>
+        <td class="muted">${esc(when(p.expires_at))}</td>
+        <td class="muted" style="max-width:340px">${esc(p.event_title || "")}</td></tr>`;
+    }).join("") + "</tbody></table>";
+}
+
 // ---------- trades ----------
 async function loadTrades() {
   const ts = await get("/api/trades?limit=25");
   $("trades").innerHTML = ts.length ? `<table><thead><tr><th>Time</th><th>Asset</th><th>Side</th>
     <th class="r">Quantity</th><th class="r">Price</th></tr></thead><tbody>` + ts.map((t) => `<tr>
-    <td class="muted">${esc(new Date(t.at).toLocaleString("tr-TR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }))}</td>
+    <td class="muted">${esc(new Date(t.at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }))}</td>
     <td class="sym">${esc(t.symbol)}</td><td class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "Buy" : "Sell"}</td>
     <td class="r num">${num(t.quantity, 4)}</td><td class="r num">${num(t.price)}</td></tr>`).join("") + "</tbody></table>"
     : '<div class="empty">No trades yet.</div>';
@@ -410,7 +446,7 @@ function showError(e) {
   st.title = String(e);
 }
 async function refresh() {
-  try { await Promise.all([loadSummary(), loadMarkets(), loadNews(), loadTrades()]); }
+  try { await Promise.all([loadSummary(), loadMarkets(), loadNews(), loadTrades(), loadPending()]); }
   catch (e) { showError(e); }
 }
 refresh();

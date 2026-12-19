@@ -51,7 +51,11 @@ fn data(entry_payload: &Value) -> &Value {
 
 /// Balance, period P&L, holdings and 24-hour activity.
 pub(crate) async fn summary(State(AppState { pipeline: p, .. }): State<AppState>) -> Response {
-    match build_summary(&p) {
+    let waiting = p.pending().await.len();
+    match build_summary(&p).map(|mut v| {
+        v["waiting_trades"] = json!(waiting);
+        v
+    }) {
         Ok(v) => Json(v).into_response(),
         Err(e) => internal(e),
     }
@@ -279,6 +283,47 @@ fn build_news(p: &Pipeline, limit: usize) -> anyhow::Result<Value> {
         }
     }
     Ok(Value::Array(out))
+}
+
+/// Trades approved but not finished: what, when it will try, its price limit and why.
+pub(crate) async fn pending(State(AppState { pipeline: p, .. }): State<AppState>) -> Response {
+    let pending = p.pending().await;
+    let mut titles: HashMap<String, Value> = HashMap::new();
+    if !pending.is_empty() {
+        if let Ok(updates) = p.journal().tail(Some("event_update"), 1000) {
+            for u in updates {
+                let ev = &data(&u.payload)["event"];
+                if let Some(id) = ev["id"].as_str() {
+                    titles.insert(id.to_string(), ev["title"].clone());
+                }
+            }
+        }
+    }
+    let assets = p.dashboard_assets();
+    let rows: Vec<Value> = pending
+        .iter()
+        .map(|x| {
+            let i = &x.intent;
+            json!({
+                "intent_id": i.id,
+                "symbol": i.symbol,
+                "name": assets.iter().find(|a| a.symbol == i.symbol).map(|a| a.name.clone()),
+                "currency": assets.iter().find(|a| a.symbol == i.symbol).map(|a| a.currency.clone()),
+                "side": i.side,
+                "kind": i.kind,
+                "quantity": i.quantity,
+                "filled_qty": x.filled_qty,
+                "stage": x.stage,
+                "release_at": x.release_at,
+                "reference_price": i.reference_price,
+                "limit_price": i.limit_price,
+                "expires_at": i.expires_at,
+                "created_at": i.created_at,
+                "event_title": i.event_id.and_then(|e| titles.get(&e.to_string()).cloned()),
+            })
+        })
+        .collect();
+    Json(rows).into_response()
 }
 
 /// Latest fills (paper trades), newest first.

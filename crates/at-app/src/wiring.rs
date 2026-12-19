@@ -244,3 +244,65 @@ fn snake<T: serde::Serialize>(v: &T) -> String {
         .and_then(|j| j.as_str().map(String::from))
         .unwrap_or_default()
 }
+
+/// Where trades still waiting at shutdown are kept until the next start.
+pub fn pending_path(cfg: &AppConfig) -> PathBuf {
+    cfg.platform.data_dir.join("pending_trades.json")
+}
+
+/// Save the trades that are approved but not finished (atomic write).
+pub async fn save_pending(
+    executor: &ExecutionEngine,
+    path: &std::path::Path,
+) -> anyhow::Result<usize> {
+    use at_core::Executor;
+    let pending = executor.pending().await;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&pending)?)
+        .with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+    Ok(pending.len())
+}
+
+/// Read the trades saved by [`save_pending`] and take out anything that filled after the save
+/// (the journal has every fill), so a trade is never bought or sold twice across a crash.
+pub fn load_pending(
+    system: &System,
+    path: &std::path::Path,
+) -> anyhow::Result<Vec<at_core::PendingIntent>> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let saved: Vec<at_core::PendingIntent> =
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    if saved.is_empty() {
+        return Ok(saved);
+    }
+    let mut journaled: std::collections::HashMap<at_core::Id, f64> =
+        std::collections::HashMap::new();
+    for e in system.pipeline.journal().tail(Some("fill"), 5000)? {
+        if let Ok(at_core::PipelineMessage::Fill(f)) = e.message() {
+            *journaled.entry(f.intent_id).or_insert(0.0) += f.quantity;
+        }
+    }
+    let mut out = Vec::new();
+    for mut p in saved {
+        let since_save = journaled.get(&p.intent.id).copied().unwrap_or(0.0) - p.filled_qty;
+        if since_save > 0.0 {
+            let left = system
+                .universe
+                .get(&p.intent.symbol)
+                .map_or(0.0, |a| a.round_qty(p.intent.quantity - since_save));
+            if left <= 0.0 {
+                tracing::info!(intent = %p.intent.id, symbol = %p.intent.symbol, "waiting trade filled before the restart; not resubmitted");
+                continue;
+            }
+            p.filled_qty += since_save;
+            p.intent.quantity = left;
+        }
+        out.push(p);
+    }
+    Ok(out)
+}

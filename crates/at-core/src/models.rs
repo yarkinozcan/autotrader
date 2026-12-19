@@ -510,6 +510,29 @@ pub enum ExecStatus {
     Failed,
 }
 
+/// Where an unfinished intent stands in the execution engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PendingStage {
+    /// A rotation buy waiting for the sale it is paired with.
+    WaitingForSale,
+    /// Waiting for its start time or for the market to open.
+    Scheduled,
+    /// Sent to the broker; waiting for fills (resting limit, TWAP slices, delayed price, fund NAV).
+    Working,
+}
+
+/// An intent that has not finished executing. `intent.quantity` is what is still to be traded.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingIntent {
+    pub intent: OrderIntent,
+    pub stage: PendingStage,
+    /// When it will next try to trade (start time / market open), if known.
+    pub release_at: Option<Timestamp>,
+    /// Quantity already filled before this point.
+    pub filled_qty: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExecutionReport {
     pub intent_id: Id,

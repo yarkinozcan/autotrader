@@ -7,6 +7,6 @@ pub mod wiring;
 
 pub use config::{AppConfig, ReplayConfig, SeedPosition};
 pub use wiring::{
-    build, credibility_path, default_http, load_credibility, restore_portfolio, save_credibility,
-    System,
+    build, credibility_path, default_http, load_credibility, load_pending, pending_path,
+    restore_portfolio, save_credibility, save_pending, System,
 };

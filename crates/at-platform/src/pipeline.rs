@@ -783,6 +783,86 @@ impl Pipeline {
         }
     }
 
+    /// Put trades that were still waiting when the engine last stopped back into execution,
+    /// through the normal path (so fills are journaled). Sales go first, so a rotation buy finds
+    /// its sale again. Expired trades are dropped; nothing is resubmitted while trading is stopped.
+    /// Returns (resubmitted, dropped).
+    pub async fn carry_over(&self, pending: Vec<PendingIntent>) -> (usize, usize) {
+        if pending.is_empty() {
+            return (0, 0);
+        }
+        if self.kill.is_active() {
+            self.record_note(
+                Severity::Warning,
+                "platform.carry_over",
+                format!(
+                    "{} waiting trade(s) from before the restart were dropped: trading is stopped",
+                    pending.len()
+                ),
+                pending.iter().map(|p| p.intent.id).collect(),
+            )
+            .await;
+            return (0, pending.len());
+        }
+        let now = self.clock.now();
+        let order = |p: &PendingIntent| match (p.intent.kind, p.stage) {
+            (IntentKind::Reduce | IntentKind::Unwind, _) => 0,
+            (IntentKind::Rotate, PendingStage::WaitingForSale) => 2,
+            _ => 1,
+        };
+        let mut pending = pending;
+        pending.sort_by_key(|p| (order(p), p.intent.created_at));
+        let (mut resubmitted, mut dropped) = (0, 0);
+        let mut st = TickStats::default();
+        for p in pending {
+            let mut intent = p.intent;
+            if intent.expires_at <= now {
+                dropped += 1;
+                self.record_note(
+                    Severity::Info,
+                    "platform.carry_over",
+                    format!(
+                        "waiting {:?} {} x{} expired while the engine was stopped",
+                        intent.side, intent.symbol, intent.quantity
+                    ),
+                    vec![intent.id, intent.decision_id],
+                )
+                .await;
+                continue;
+            }
+            // A rotation buy whose sale already finished was resized to what the sale raised;
+            // it is now a plain buy (its sale is not coming back).
+            if intent.kind == IntentKind::Rotate && p.stage != PendingStage::WaitingForSale {
+                intent.kind = IntentKind::Increase;
+            }
+            let ids = [intent.id, intent.decision_id];
+            let label = format!("{:?} {} x{}", intent.side, intent.symbol, intent.quantity);
+            match self
+                .guard("executor.submit", &ids, self.executor.submit(intent))
+                .await
+            {
+                Some(report) => {
+                    resubmitted += 1;
+                    self.record_note(
+                        Severity::Info,
+                        "platform.carry_over",
+                        format!("waiting trade carried over the restart: {label}"),
+                        ids.to_vec(),
+                    )
+                    .await;
+                    self.record_report(report, None, &mut st).await;
+                }
+                None => dropped += 1,
+            }
+        }
+        (resubmitted, dropped)
+    }
+
+    /// Trades accepted but not finished (see [`Executor::pending`]).
+    pub async fn pending(&self) -> Vec<PendingIntent> {
+        self.executor.pending().await
+    }
+
     async fn record_report(
         &self,
         report: ExecutionReport,

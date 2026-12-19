@@ -67,6 +67,10 @@ pub trait Executor: Send + Sync {
     async fn on_tick(&self) -> anyhow::Result<Vec<ExecutionReport>>;
     async fn snapshot(&self) -> PortfolioSnapshot;
     async fn reconcile(&self) -> anyhow::Result<ReconcileReport>;
+    /// Intents accepted but not finished, oldest first (for display and to carry over a restart).
+    async fn pending(&self) -> Vec<PendingIntent> {
+        Vec::new()
+    }
 }
 
 /// Uniform broker interface (the blueprint's IExecutionAdapter).
