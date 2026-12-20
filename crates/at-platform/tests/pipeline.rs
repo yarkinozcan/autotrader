@@ -561,3 +561,41 @@ async fn slow_news_processing_reads_as_busy_not_dead() {
     assert!(!health.busy);
     assert!(!health.ok);
 }
+
+#[tokio::test]
+async fn game_mode_holds_news_for_the_ai_and_catches_up_on_resume() {
+    let h = harness();
+    h.pipeline.set_ai_paused(true);
+    h.item("Central bank raises rates");
+    let st = h.pipeline.tick().await;
+    assert_eq!(
+        (st.items, st.event_updates, st.signals),
+        (1, 1, 0),
+        "no AI while paused"
+    );
+    let health = h.pipeline.health();
+    assert!(health.ai_paused);
+    assert_eq!(health.held_for_ai, 1);
+
+    h.pipeline.set_ai_paused(false);
+    let st = h.pipeline.housekeeping_cycle().await;
+    assert_eq!(
+        (st.signals, st.fills),
+        (1, 1),
+        "held story analysed and traded after resume"
+    );
+    assert_eq!(h.pipeline.health().held_for_ai, 0);
+}
+
+#[tokio::test]
+async fn game_mode_drops_held_news_older_than_six_hours() {
+    let h = harness();
+    h.pipeline.set_ai_paused(true);
+    h.item("Central bank raises rates");
+    h.pipeline.tick().await;
+    h.advance(7 * 3600);
+    h.pipeline.set_ai_paused(false);
+    let st = h.pipeline.housekeeping_cycle().await;
+    assert_eq!(st.signals, 0);
+    assert_eq!(h.pipeline.health().held_for_ai, 0);
+}

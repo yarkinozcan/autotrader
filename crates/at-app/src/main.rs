@@ -286,7 +286,60 @@ async fn run(path: &Path) -> anyhow::Result<()> {
         }
     }
 
+    // Game mode: an AI_PAUSED file in the data folder pauses the local AI and frees the GPU.
+    // Prices, waiting trades and news checking keep running. Survives restarts.
+    let pause_file = cfg.platform.data_dir.join("AI_PAUSED");
+    system.pipeline.set_ai_paused(pause_file.exists());
     let (tx, rx) = tokio::sync::watch::channel(false);
+    {
+        let pipeline = system.pipeline.clone();
+        let ollama =
+            matches!(cfg.reasoning.llm.provider, at_reason::LlmProvider::Ollama).then(|| {
+                (
+                    cfg.reasoning
+                        .llm
+                        .ollama_url
+                        .trim_end_matches('/')
+                        .to_string(),
+                    cfg.reasoning.llm.ollama_model.clone(),
+                )
+            });
+        let http = http.clone();
+        let mut rx = rx.clone();
+        tokio::spawn(async move {
+            let mut unloaded = false;
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {}
+                    _ = rx.changed() => break,
+                }
+                let paused = pause_file.exists();
+                pipeline.set_ai_paused(paused);
+                if !paused {
+                    unloaded = false;
+                    continue;
+                }
+                // Free the GPU once no AI call is in flight (an unfinished one completes first).
+                if !unloaded && !pipeline.is_busy() {
+                    if let Some((url, model)) = &ollama {
+                        let body = serde_json::json!({ "model": model, "keep_alive": 0 });
+                        match http
+                            .post_json(&format!("{url}/api/generate"), &[], &body)
+                            .await
+                        {
+                            Ok(_) => {
+                                tracing::info!(model = %model, "game mode: AI model unloaded, GPU is free")
+                            }
+                            Err(e) => {
+                                tracing::warn!(error = %format!("{e:#}"), "game mode: could not ask Ollama to unload the model")
+                            }
+                        }
+                    }
+                    unloaded = true;
+                }
+            }
+        });
+    }
     let ops = tokio::spawn(at_platform::serve(system.pipeline.clone(), rx.clone()));
     let main_loop = tokio::spawn(system.pipeline.clone().run(rx.clone()));
 

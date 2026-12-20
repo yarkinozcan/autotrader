@@ -123,6 +123,11 @@ pub struct HealthStatus {
     pub busy: bool,
     /// News items waiting to be processed.
     pub backlog: usize,
+    /// The local AI is paused ("game mode"): news is still read and checked, prices and waiting
+    /// trades keep running, but no new trade ideas are made until it resumes.
+    pub ai_paused: bool,
+    /// News stories held for the AI while it is paused.
+    pub held_for_ai: usize,
 }
 
 struct SeenSet {
@@ -186,7 +191,13 @@ pub struct Pipeline {
     dashboard_assets: std::sync::OnceLock<Vec<crate::dashboard::AssetInfo>>,
     busy_since: Mutex<Option<Timestamp>>,
     backlog: std::sync::atomic::AtomicUsize,
+    ai_paused: std::sync::atomic::AtomicBool,
+    /// Latest update per event, held while the AI is paused.
+    held: Mutex<Vec<(EventUpdate, Timestamp)>>,
 }
+
+/// Held stories older than this when the AI resumes are dropped: the market has moved on.
+const HELD_MAX_AGE_HOURS: i64 = 6;
 
 fn mode_value(m: TradingMode) -> f64 {
     match m {
@@ -245,6 +256,8 @@ impl Pipeline {
             dashboard_assets: std::sync::OnceLock::new(),
             busy_since: Mutex::new(None),
             backlog: std::sync::atomic::AtomicUsize::new(0),
+            ai_paused: std::sync::atomic::AtomicBool::new(false),
+            held: Mutex::new(Vec::new()),
         };
         if pipeline.kill.is_active() {
             pipeline.set_risk_mode(TradingMode::Halted, "KILL file present at start-up");
@@ -327,6 +340,8 @@ impl Pipeline {
             ok: age < max_age || busy_ok,
             busy: busy_since.is_some(),
             backlog: self.backlog.load(Ordering::SeqCst),
+            ai_paused: self.ai_paused(),
+            held_for_ai: self.held.lock().map(|h| h.len()).unwrap_or(0),
             last_tick_at: last,
             age_secs: age,
             max_age_secs: max_age,
@@ -640,14 +655,81 @@ impl Pipeline {
         st
     }
 
+    /// Pause or resume the local AI ("game mode"). While paused, news is still read, checked and
+    /// journaled, debunked stories are still unwound, and approved trades still execute; only the
+    /// AI analysis is held. On resume, held stories younger than six hours are analysed.
+    pub fn set_ai_paused(&self, paused: bool) {
+        let was = self.ai_paused.swap(paused, Ordering::SeqCst);
+        if was != paused {
+            tracing::info!(
+                paused,
+                "local AI {}",
+                if paused { "paused" } else { "resumed" }
+            );
+        }
+    }
+
+    pub fn ai_paused(&self) -> bool {
+        self.ai_paused.load(Ordering::SeqCst)
+    }
+
+    /// True while a news item is being processed (an AI call may be in flight).
+    pub fn is_busy(&self) -> bool {
+        self.busy_since.lock().map(|b| b.is_some()).unwrap_or(false)
+    }
+
+    fn hold_for_ai(&self, update: EventUpdate, received_at: Timestamp) {
+        if let Ok(mut h) = self.held.lock() {
+            // Keep only the latest update per event.
+            h.retain(|(u, _)| u.event.id != update.event.id);
+            h.push((update, received_at));
+        }
+    }
+
+    /// After the AI resumes: analyse the stories held while it was paused (newest state of each
+    /// event, oldest first), dropping those older than six hours.
+    async fn analyse_held(&self, st: &mut TickStats) {
+        if self.ai_paused() {
+            return;
+        }
+        let held = match self.held.lock() {
+            Ok(mut h) if !h.is_empty() => std::mem::take(&mut *h),
+            _ => return,
+        };
+        let now = self.clock.now();
+        let (fresh, stale): (Vec<_>, Vec<_>) = held
+            .into_iter()
+            .partition(|(u, _)| now - u.at < ChronoDuration::hours(HELD_MAX_AGE_HOURS));
+        tracing::info!(
+            analysing = fresh.len(),
+            dropped_as_old = stale.len(),
+            "AI resumed: going through the news held while it was paused"
+        );
+        for (update, received_at) in fresh {
+            if self.ai_paused() {
+                // Paused again midway: hold the rest.
+                self.hold_for_ai(update, received_at);
+                continue;
+            }
+            if let Ok(mut b) = self.busy_since.lock() {
+                *b = Some(self.clock.now());
+            }
+            self.reason_and_decide(&update, received_at, st).await;
+            if let Ok(mut b) = self.busy_since.lock() {
+                *b = None;
+            }
+        }
+    }
+
     /// One housekeeping pass (used by the live loop): kill-switch check, executor tick, snapshot,
-    /// drawdown check. Serialised with ticks.
+    /// drawdown check, then any news held while the AI was paused. Serialised with ticks.
     pub async fn housekeeping_cycle(&self) -> TickStats {
         let _serial = self.tick_lock.lock().await;
         let errors_before = self.stage_errors.load(Ordering::SeqCst);
         let mut st = TickStats::default();
         self.refresh_kill_switch().await;
         self.housekeeping(&mut st).await;
+        self.analyse_held(&mut st).await;
         self.mark_tick();
         st.errors = (self.stage_errors.load(Ordering::SeqCst) - errors_before) as usize;
         self.metrics.inc("at_ticks_total", &[]);
@@ -698,8 +780,22 @@ impl Pipeline {
             }
         }
 
+        if self.ai_paused() {
+            self.hold_for_ai(update, received_at);
+            return;
+        }
+        self.reason_and_decide(&update, received_at, st).await;
+    }
+
+    /// Layer 3 onwards: the AI's analysis of an update, then risk checks and execution.
+    async fn reason_and_decide(
+        &self,
+        update: &EventUpdate,
+        received_at: Timestamp,
+        st: &mut TickStats,
+    ) {
         let signals = self
-            .guard("reasoner", &[update.id], self.reasoner.analyze(&update))
+            .guard("reasoner", &[update.id], self.reasoner.analyze(update))
             .await
             .unwrap_or_default();
         for signal in signals {

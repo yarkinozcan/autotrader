@@ -131,6 +131,8 @@ that contains the `autotrader` source folder) and double-click `install.bat` onc
   balance, 24 h / 7 d / 30 d / total profit or loss, holdings, allocation, prices, the news feed
   with each story's trust level and trade ideas, and recent trades.
 * The play-money portfolio carries over restarts (restored from the last journaled snapshot).
+* Game mode: `pause-ai.bat` pauses the local AI and frees the GPU (prices and waiting trades keep
+  running); `resume-ai.bat` brings it back and it reads the news it missed (up to 6 hours old).
 * Logs are in `logs\`. `resume-trading.bat` lifts a "Stop trading"; `uninstall.bat` removes
   autostart and the icon (data is kept).
 
