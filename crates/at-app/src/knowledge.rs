@@ -142,6 +142,21 @@ pub fn is_daily(s: &DailySeries) -> bool {
     s.points.iter().filter(|(d, _)| *d > from).count() >= 150
 }
 
+/// A cached series is refreshed when it is missing, older than `refresh_hours`, or not daily
+/// (e.g. monthly rows from an earlier download).
+pub fn cache_needs_refresh(path: &Path, refresh_hours: u64) -> bool {
+    let old = match std::fs::metadata(path).and_then(|m| m.modified()) {
+        Ok(t) => t
+            .elapsed()
+            .map_or(true, |age| age.as_secs() > refresh_hours * 3600),
+        Err(_) => true,
+    };
+    old || std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| DailySeries::from_csv(&t).ok())
+        .is_none_or(|s| !is_daily(&s))
+}
+
 pub fn history_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("history")
 }
@@ -194,15 +209,8 @@ pub async fn refresh_history(
         tracing::warn!(error = %e, "history: cannot create {}", dir.display());
         return 0;
     }
-    let stale = |name: &str| {
-        let p = dir.join(format!("{name}.csv"));
-        match std::fs::metadata(&p).and_then(|m| m.modified()) {
-            Ok(t) => t
-                .elapsed()
-                .map_or(true, |age| age.as_secs() > cfg.refresh_hours * 3600),
-            Err(_) => true,
-        }
-    };
+    let stale =
+        |name: &str| cache_needs_refresh(&dir.join(format!("{name}.csv")), cfg.refresh_hours);
     let headers = vec![("User-Agent".to_string(), "Mozilla/5.0".to_string())];
     let mut updated = 0;
     for s in cfg
@@ -233,6 +241,10 @@ pub async fn refresh_history(
                 series.points.len() > 30,
                 "only {} days of data",
                 series.points.len()
+            );
+            anyhow::ensure!(
+                is_daily(&series),
+                "the data is not daily (one row every few weeks); keeping the cached copy"
             );
             std::fs::write(dir.join(format!("{}.csv", s.name)), series.to_csv())?;
             Ok::<usize, anyhow::Error>(series.points.len())
@@ -395,6 +407,38 @@ mod tests {
             .collect(),
         );
         assert!(is_daily(&daily));
+    }
+
+    #[test]
+    fn a_fresh_but_monthly_cache_is_refreshed() {
+        let dir = std::env::temp_dir().join(format!("hist-{}", at_core::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("USDTRY.csv");
+        assert!(cache_needs_refresh(&p, 24), "missing");
+        let monthly = DailySeries::new(
+            (1..=12)
+                .map(|m| {
+                    (
+                        NaiveDate::from_ymd_opt(2025, m, 1).unwrap(),
+                        30.0 + m as f64,
+                    )
+                })
+                .collect(),
+        );
+        std::fs::write(&p, monthly.to_csv()).unwrap();
+        assert!(cache_needs_refresh(&p, 24), "fresh file, but monthly");
+        let daily = DailySeries::new(
+            at_reason::knowledge::weekdays(
+                NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
+            )
+            .into_iter()
+            .map(|d| (d, 30.0))
+            .collect(),
+        );
+        std::fs::write(&p, daily.to_csv()).unwrap();
+        assert!(!cache_needs_refresh(&p, 24), "fresh and daily");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
