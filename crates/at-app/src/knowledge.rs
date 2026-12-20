@@ -130,6 +130,18 @@ impl KnowledgeConfig {
     }
 }
 
+/// 2010-01-01 00:00 UTC: history starts here (covers every episode on file).
+const HISTORY_START: i64 = 1_262_304_000;
+
+/// At least ~3 rows a week over the series' last year (trading days, not months).
+pub fn is_daily(s: &DailySeries) -> bool {
+    let Some(last) = s.last_date() else {
+        return false;
+    };
+    let from = last - chrono::Duration::days(365);
+    s.points.iter().filter(|(d, _)| *d > from).count() >= 150
+}
+
 pub fn history_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("history")
 }
@@ -199,8 +211,10 @@ pub async fn refresh_history(
         .filter(|s| s.yahoo.is_some() && stale(&s.name))
     {
         let ticker = s.yahoo.as_deref().unwrap_or_default();
+        // Explicit dates: with range=max Yahoo silently returns monthly rows instead of daily.
         let url = format!(
-            "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=max&interval=1d&events=split"
+            "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?period1={HISTORY_START}&period2={}&interval=1d&events=split",
+            chrono::Utc::now().timestamp()
         );
         let result = async {
             let resp = http.get(&url, &headers).await?;
@@ -356,6 +370,31 @@ mod tests {
             (NaiveDate::from_ymd_opt(2023, 5, 12).unwrap(), 19.60)
         );
         assert_eq!(s.points[2].0, NaiveDate::from_ymd_opt(2023, 5, 17).unwrap());
+    }
+
+    #[test]
+    fn monthly_rows_are_not_daily_history() {
+        let monthly = DailySeries::new(
+            (1..=12)
+                .map(|m| {
+                    (
+                        NaiveDate::from_ymd_opt(2025, m, 1).unwrap(),
+                        30.0 + m as f64,
+                    )
+                })
+                .collect(),
+        );
+        assert!(!is_daily(&monthly));
+        let daily = DailySeries::new(
+            at_reason::knowledge::weekdays(
+                NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
+            )
+            .into_iter()
+            .map(|d| (d, 30.0))
+            .collect(),
+        );
+        assert!(is_daily(&daily));
     }
 
     #[test]
