@@ -1,0 +1,60 @@
+# Gold: Gold-specific demand.
+# Semantics: a node 'up' means the quantity in its description rises. Edge sign +1 = target moves the same
+# way, -1 = opposite. Weights (0.2-0.8) are priors, not estimates; notes saying 'Uncertain' are contested.
+# Links may point to nodes in other files of this folder.
+
+category = "Gold"
+
+[[nodes]]
+id = "central_bank_gold_buying"
+kind = "macro"
+label = "Central bank gold buying"
+description = "Official-sector gold purchases. Up = more buying."
+
+[[nodes]]
+id = "asset_xautry_g"
+kind = "asset"
+label = "Gram gold in TRY"
+symbol = "XAUTRY_G"
+
+[[edges]]
+from = "inflation_tr"
+to = "asset_xautry_g"
+sign = 1
+weight = 0.3
+note = "Gold is a domestic inflation hedge."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_xautry_g"
+sign = 1
+weight = 0.55
+note = "Gram gold in TRY = USD gold x USDTRY."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_xautry_g"
+sign = -1
+weight = 0.4
+note = "Gold's opportunity cost rises with real yields. Uncertain: correlation has weakened since 2022."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_xautry_g"
+sign = -1
+weight = 0.2
+note = "Mild inverse relation. Uncertain: gold also rises in some risk-on, weak-dollar phases."
+
+[[edges]]
+from = "safe_haven_demand"
+to = "asset_xautry_g"
+sign = 1
+weight = 0.7
+note = "Gold is the primary safe haven in the universe."
+
+[[edges]]
+from = "central_bank_gold_buying"
+to = "asset_xautry_g"
+sign = 1
+weight = 0.5
+note = "Official buying is a structural gold bid."

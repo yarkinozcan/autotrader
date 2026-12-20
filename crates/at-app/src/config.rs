@@ -59,7 +59,7 @@ pub struct ReplayConfig {
 }
 
 fn default_graph_path() -> String {
-    "config/graph.toml".into()
+    "config/graph".into()
 }
 
 fn default_step_secs() -> u64 {
@@ -112,10 +112,16 @@ impl AppConfig {
         AssetUniverse::from_config(&self.universe)
     }
 
+    /// The news-to-asset map: one TOML file, or a folder with one file per section.
     pub fn load_graph(&self, universe: &AssetUniverse) -> anyhow::Result<ExposureGraph> {
-        let text = std::fs::read_to_string(&self.graph_path)
-            .with_context(|| format!("reading exposure graph {}", self.graph_path))?;
-        ExposureGraph::from_toml_str(&text, universe)
-            .with_context(|| format!("in graph {}", self.graph_path))
+        let graph = ExposureGraph::load(std::path::Path::new(&self.graph_path), universe)
+            .with_context(|| format!("in exposure graph {}", self.graph_path))?;
+        if !graph.skipped_symbols().is_empty() {
+            tracing::info!(
+                symbols = ?graph.skipped_symbols(),
+                "exposure graph: assets on the map that this config does not trade were left out"
+            );
+        }
+        Ok(graph)
     }
 }

@@ -17,7 +17,7 @@ here shows that the strategy makes money. The replay harness exists so you can f
 | `at-core` | contracts | Shared types, stage traits, clock, market data cache, HTTP abstraction, test fixtures |
 | `at-ingest` | 1 | RSS, arXiv, GitHub advisories, generic JSON APIs (KAP, vendors), Telegram bot, X, Reddit, replay; price feeds |
 | `at-verify` | 2 | Turkish-aware dedup into events, learned source credibility, state machine incl. DEBUNKED |
-| `at-reason` | 3 | Exposure graph (`config/graph.toml`), Claude triage / specialist / devil's-advocate calls, priced-in check |
+| `at-reason` | 3 | Exposure graph (`config/graph/` (one file per section)), Claude triage / specialist / devil's-advocate calls, priced-in check |
 | `at-risk` | 4 | The gatekeeper: state-based sizing, caps, cooldowns, rotation, calendars, breakers, debunk unwinds |
 | `at-exec` | 5 | Market calendars, paper broker, order state machine, TWAP, ledger, reconciliation, live lock |
 | `at-platform` | ops | Hash-chained SQLite journal, audit trace, pipeline, supervisor, replay, kill switch, alerts, ops API |
@@ -148,3 +148,11 @@ that contains the `autotrader` source folder) and double-click `install.bat` onc
 
 Give each account a starting weight in `[[verify.sources]]` (`bsky:reuters.com`,
 `tg:binance_announcements`); unknown ones start at the social default and learn from outcomes.
+
+## The news-to-asset map (`config/graph/`)
+
+One connected map, one file per section: `00_core` (rates, inflation, lira, dollar, risk
+appetite, geopolitics), `10_tech_ai`, `20_energy`, `30_banks`, `40_defense_industry_consumer`,
+`50_crypto`, `60_gold`. Links may cross files, so an oil shock still reaches airlines and banks
+through the core. The triage step sees the allowed seed points grouped by section. Assets on the
+map that a config does not trade are left out (logged at start-up), so one map serves every config.

@@ -1,0 +1,439 @@
+# Crypto: Crypto-specific risks and demand: protocol and quantum risk, hacks, regulation, adoption.
+# Semantics: a node 'up' means the quantity in its description rises. Edge sign +1 = target moves the same
+# way, -1 = opposite. Weights (0.2-0.8) are priors, not estimates; notes saying 'Uncertain' are contested.
+# Links may point to nodes in other files of this folder.
+
+category = "Crypto"
+
+[[nodes]]
+id = "ecdsa_break_risk"
+kind = "technology"
+label = "ECDSA / secp256k1 break risk"
+description = "Risk that elliptic-curve signatures (ECDSA/secp256k1 used by Bitcoin and Ethereum to authorise spends) can be forged, e.g. by Shor's algorithm or a classical attack. Up = more at risk."
+
+[[nodes]]
+id = "sha256_mining_risk"
+kind = "technology"
+label = "SHA-256 mining risk"
+description = "Risk to SHA-256 proof-of-work mining (Grover gives only a quadratic speed-up, so practical threat is far smaller than for ECDSA). Up = more at risk."
+
+[[nodes]]
+id = "pq_migration_progress"
+kind = "technology"
+label = "Post-quantum migration progress"
+description = "Progress of post-quantum signature migration for Bitcoin/Ethereum (e.g. BIP-360, NIST PQC adoption). Up = faster / more credible migration."
+
+[[nodes]]
+id = "bitcoin_protocol_risk"
+kind = "technology"
+label = "Bitcoin protocol risk"
+description = "Bitcoin-specific protocol, consensus or implementation vulnerabilities and contentious forks. Up = more risk."
+
+[[nodes]]
+id = "ethereum_protocol_risk"
+kind = "technology"
+label = "Ethereum protocol risk"
+description = "Ethereum-specific protocol, consensus, client or major smart-contract vulnerabilities. Up = more risk."
+
+[[nodes]]
+id = "crypto_security_incident"
+kind = "technology"
+label = "Crypto hack / theft"
+description = "Major exchange, bridge or custody hack, large theft or insolvency. Up = larger incident."
+
+[[nodes]]
+id = "crypto_regulation_tightening"
+kind = "sector"
+label = "Crypto regulation tightening"
+description = "Bans, restrictions, enforcement or hostile rules for crypto assets (up = tighter; down = easing, e.g. clear licensing)."
+
+[[nodes]]
+id = "crypto_institutional_adoption"
+kind = "sector"
+label = "Crypto institutional adoption"
+description = "Spot ETF approvals and inflows, corporate or sovereign treasury buying of crypto. Up = more adoption."
+
+[[nodes]]
+id = "asset_btctry"
+kind = "asset"
+label = "Bitcoin in TRY"
+symbol = "BTCTRY"
+
+[[nodes]]
+id = "asset_ethtry"
+kind = "asset"
+label = "Ether in TRY"
+symbol = "ETHTRY"
+
+[[edges]]
+from = "quantum_computing_progress"
+to = "ecdsa_break_risk"
+sign = 1
+weight = 0.7
+note = "Shor's algorithm breaks elliptic-curve discrete logs; fewer logical qubits needed raises the risk. Timeline still years away, hence not near 1."
+
+[[edges]]
+from = "quantum_computing_progress"
+to = "sha256_mining_risk"
+sign = 1
+weight = 0.25
+note = "Grover only gives a quadratic speed-up on hashing; practical mining threat is far lower than for ECDSA."
+
+[[edges]]
+from = "pq_migration_progress"
+to = "ecdsa_break_risk"
+sign = -1
+weight = 0.5
+note = "Migration to quantum-resistant signatures shrinks the exposed set of coins. Uncertain: legacy coins stay exposed and migration is slow."
+
+[[edges]]
+from = "ecdsa_break_risk"
+to = "asset_btctry"
+sign = -1
+weight = 0.75
+note = "Forgeable signatures undermine ownership of all coins with exposed public keys."
+
+[[edges]]
+from = "ecdsa_break_risk"
+to = "asset_ethtry"
+sign = -1
+weight = 0.7
+note = "Ethereum accounts also use secp256k1 ECDSA; slightly lower weight than BTC because of a more active upgrade path."
+
+[[edges]]
+from = "sha256_mining_risk"
+to = "asset_btctry"
+sign = -1
+weight = 0.3
+note = "Only BTC uses SHA-256 PoW; Ethereum is proof-of-stake and unaffected. Low weight: quadratic speed-up is not a practical break."
+
+[[edges]]
+from = "bitcoin_protocol_risk"
+to = "asset_btctry"
+sign = -1
+weight = 0.6
+note = "Direct protocol or consensus risk to Bitcoin."
+
+[[edges]]
+from = "ethereum_protocol_risk"
+to = "asset_ethtry"
+sign = -1
+weight = 0.6
+note = "Direct protocol or consensus risk to Ethereum."
+
+[[edges]]
+from = "crypto_security_incident"
+to = "asset_btctry"
+sign = -1
+weight = 0.3
+note = "Large hacks hurt sentiment across crypto; BTC is the least exposed to venue-specific incidents."
+
+[[edges]]
+from = "crypto_security_incident"
+to = "asset_ethtry"
+sign = -1
+weight = 0.4
+note = "ETH is more exposed to DeFi and bridge incidents."
+
+[[edges]]
+from = "crypto_regulation_tightening"
+to = "asset_btctry"
+sign = -1
+weight = 0.5
+note = "Hostile regulation reduces demand and venue access. Uncertain: depends on jurisdiction."
+
+[[edges]]
+from = "crypto_regulation_tightening"
+to = "asset_ethtry"
+sign = -1
+weight = 0.5
+note = "As for BTC; ETH additionally faces securities-law uncertainty."
+
+[[edges]]
+from = "crypto_institutional_adoption"
+to = "asset_btctry"
+sign = 1
+weight = 0.5
+note = "ETF and treasury demand is a marginal buyer for BTC."
+
+[[edges]]
+from = "crypto_institutional_adoption"
+to = "asset_ethtry"
+sign = 1
+weight = 0.5
+note = "Same channel for ETH, typically smaller flows."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_btctry"
+sign = 1
+weight = 0.4
+note = "TRY-quoted crypto includes the FX translation."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_ethtry"
+sign = 1
+weight = 0.4
+note = "As for BTC."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_btctry"
+sign = -1
+weight = 0.3
+note = "Crypto trades as a liquidity-sensitive risk asset. Uncertain."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_ethtry"
+sign = -1
+weight = 0.35
+note = "As for BTC."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_btctry"
+sign = 1
+weight = 0.5
+note = "Crypto trades as a risk asset."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_ethtry"
+sign = 1
+weight = 0.55
+note = "Higher beta than BTC."
+
+# ---- Added 2026-12-20: more coins (same drivers as Ether, higher beta) -------------------
+
+[[nodes]]
+id = "asset_soltry"
+kind = "asset"
+label = "Solana in TRY"
+description = "Solana (TRY). Uses Ed25519 signatures."
+symbol = "SOLTRY"
+
+[[edges]]
+from = "ecdsa_break_risk"
+to = "asset_soltry"
+sign = -1
+weight = 0.6
+note = "Elliptic-curve signatures (secp256k1 or Ed25519) are all exposed to a large quantum computer."
+
+[[edges]]
+from = "crypto_security_incident"
+to = "asset_soltry"
+sign = -1
+weight = 0.4
+note = "Same channel as Ether: ETH is more exposed to DeFi and bridge incidents."
+
+[[edges]]
+from = "crypto_regulation_tightening"
+to = "asset_soltry"
+sign = -1
+weight = 0.5
+note = "Same channel as Ether: As for BTC; ETH additionally faces securities-law uncertainty."
+
+[[edges]]
+from = "crypto_institutional_adoption"
+to = "asset_soltry"
+sign = 1
+weight = 0.35
+note = "Smaller institutional flows than BTC/ETH."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_soltry"
+sign = 1
+weight = 0.4
+note = "Same channel as Ether: As for BTC."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_soltry"
+sign = -1
+weight = 0.35
+note = "Same channel as Ether: As for BTC."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_soltry"
+sign = 1
+weight = 0.65
+note = "Higher beta than Ether."
+
+[[nodes]]
+id = "asset_xrptry"
+kind = "asset"
+label = "XRP in TRY"
+description = "XRP (TRY). Payments-focused; long regulatory history in the US."
+symbol = "XRPTRY"
+
+[[edges]]
+from = "ecdsa_break_risk"
+to = "asset_xrptry"
+sign = -1
+weight = 0.6
+note = "Elliptic-curve signatures (secp256k1 or Ed25519) are all exposed to a large quantum computer."
+
+[[edges]]
+from = "crypto_security_incident"
+to = "asset_xrptry"
+sign = -1
+weight = 0.4
+note = "Same channel as Ether: ETH is more exposed to DeFi and bridge incidents."
+
+[[edges]]
+from = "crypto_regulation_tightening"
+to = "asset_xrptry"
+sign = -1
+weight = 0.6
+note = "XRP has been the most regulation-sensitive large coin."
+
+[[edges]]
+from = "crypto_institutional_adoption"
+to = "asset_xrptry"
+sign = 1
+weight = 0.35
+note = "Smaller institutional flows than BTC/ETH."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_xrptry"
+sign = 1
+weight = 0.4
+note = "Same channel as Ether: As for BTC."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_xrptry"
+sign = -1
+weight = 0.35
+note = "Same channel as Ether: As for BTC."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_xrptry"
+sign = 1
+weight = 0.65
+note = "Higher beta than Ether."
+
+[[nodes]]
+id = "asset_avaxtry"
+kind = "asset"
+label = "Avalanche in TRY"
+description = "Avalanche (TRY). Smart-contract platform."
+symbol = "AVAXTRY"
+
+[[edges]]
+from = "ecdsa_break_risk"
+to = "asset_avaxtry"
+sign = -1
+weight = 0.6
+note = "Elliptic-curve signatures (secp256k1 or Ed25519) are all exposed to a large quantum computer."
+
+[[edges]]
+from = "crypto_security_incident"
+to = "asset_avaxtry"
+sign = -1
+weight = 0.4
+note = "Same channel as Ether: ETH is more exposed to DeFi and bridge incidents."
+
+[[edges]]
+from = "crypto_regulation_tightening"
+to = "asset_avaxtry"
+sign = -1
+weight = 0.5
+note = "Same channel as Ether: As for BTC; ETH additionally faces securities-law uncertainty."
+
+[[edges]]
+from = "crypto_institutional_adoption"
+to = "asset_avaxtry"
+sign = 1
+weight = 0.35
+note = "Smaller institutional flows than BTC/ETH."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_avaxtry"
+sign = 1
+weight = 0.4
+note = "Same channel as Ether: As for BTC."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_avaxtry"
+sign = -1
+weight = 0.35
+note = "Same channel as Ether: As for BTC."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_avaxtry"
+sign = 1
+weight = 0.65
+note = "Higher beta than Ether."
+
+[[nodes]]
+id = "asset_fettry"
+kind = "asset"
+label = "Fetch.ai in TRY"
+description = "Fetch.ai / Artificial Superintelligence Alliance token (TRY). AI-themed coin."
+symbol = "FETTRY"
+
+[[edges]]
+from = "ecdsa_break_risk"
+to = "asset_fettry"
+sign = -1
+weight = 0.6
+note = "Elliptic-curve signatures (secp256k1 or Ed25519) are all exposed to a large quantum computer."
+
+[[edges]]
+from = "crypto_security_incident"
+to = "asset_fettry"
+sign = -1
+weight = 0.4
+note = "Same channel as Ether: ETH is more exposed to DeFi and bridge incidents."
+
+[[edges]]
+from = "crypto_regulation_tightening"
+to = "asset_fettry"
+sign = -1
+weight = 0.5
+note = "Same channel as Ether: As for BTC; ETH additionally faces securities-law uncertainty."
+
+[[edges]]
+from = "crypto_institutional_adoption"
+to = "asset_fettry"
+sign = 1
+weight = 0.35
+note = "Smaller institutional flows than BTC/ETH."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_fettry"
+sign = 1
+weight = 0.4
+note = "Same channel as Ether: As for BTC."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_fettry"
+sign = -1
+weight = 0.35
+note = "Same channel as Ether: As for BTC."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_fettry"
+sign = 1
+weight = 0.65
+note = "Higher beta than Ether."
+
+[[edges]]
+from = "ai_model_breakthrough"
+to = "asset_fettry"
+sign = 1
+weight = 0.3
+note = "AI-themed tokens rally on AI hype. Uncertain: narrative-driven, little real link."

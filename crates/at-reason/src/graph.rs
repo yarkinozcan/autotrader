@@ -44,6 +44,10 @@ pub struct Node {
     /// Universe symbol; required for (and only for) asset nodes.
     #[serde(default)]
     pub symbol: Option<String>,
+    /// Section of the map this node belongs to (e.g. "Technology & AI"). Defaults to the
+    /// `category` of the file it is defined in.
+    #[serde(default)]
+    pub category: String,
 }
 
 /// A directed causal edge: when `from` moves up, `to` moves in direction `sign`.
@@ -66,7 +70,12 @@ pub struct Edge {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawGraph {
+    /// Section name for the nodes of this file.
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
     nodes: Vec<Node>,
+    #[serde(default)]
     edges: Vec<Edge>,
 }
 
@@ -142,6 +151,10 @@ pub struct ExposureGraph {
     nodes: BTreeMap<String, Node>,
     out: BTreeMap<String, Vec<Edge>>,
     edge_count: usize,
+    /// Sections in the order their files were loaded.
+    categories: Vec<String>,
+    /// Asset symbols on the map that this universe does not trade (their nodes were left out).
+    skipped_symbols: Vec<String>,
 }
 
 impl ExposureGraph {
@@ -151,12 +164,74 @@ impl ExposureGraph {
     /// universe and is unique; other nodes carry no symbol; edges reference existing nodes, have
     /// sign ±1 and weight in (0, 1], no self-loops or duplicates, and never leave an asset node.
     pub fn from_toml_str(src: &str, universe: &AssetUniverse) -> anyhow::Result<Self> {
-        let raw: RawGraph =
-            toml::from_str(src).map_err(|e| anyhow::anyhow!("graph parse error: {e}"))?;
+        Self::from_sections(&[("general".to_string(), src.to_string())], universe)
+    }
+
+    /// Load a map from one TOML file, or from a folder of them (one section per file, read in
+    /// file-name order; edges may connect nodes of different files).
+    pub fn load(path: &std::path::Path, universe: &AssetUniverse) -> anyhow::Result<Self> {
+        let mut files = Vec::new();
+        if path.is_dir() {
+            let mut entries: Vec<_> = std::fs::read_dir(path)
+                .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+                .collect();
+            entries.sort();
+            anyhow::ensure!(
+                !entries.is_empty(),
+                "graph folder {} has no .toml files",
+                path.display()
+            );
+            for p in entries {
+                let text = std::fs::read_to_string(&p)
+                    .map_err(|e| anyhow::anyhow!("reading {}: {e}", p.display()))?;
+                let stem = p
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                files.push((stem, text));
+            }
+        } else {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
+            files.push(("general".to_string(), text));
+        }
+        Self::from_sections(&files, universe)
+    }
+
+    /// Parse and validate several sections `(file name, TOML)` as one map. A section's name is
+    /// its `category` key, or the file name. Asset nodes whose symbol the universe does not trade
+    /// are left out (see [`ExposureGraph::skipped_symbols`]) together with the edges into them.
+    pub fn from_sections(
+        files: &[(String, String)],
+        universe: &AssetUniverse,
+    ) -> anyhow::Result<Self> {
+        let mut all_nodes = Vec::new();
+        let mut all_edges = Vec::new();
+        let mut categories: Vec<String> = Vec::new();
+        for (name, src) in files {
+            let raw: RawGraph = toml::from_str(src)
+                .map_err(|e| anyhow::anyhow!("graph parse error in {name}: {e}"))?;
+            let category = raw.category.clone().unwrap_or_else(|| name.clone());
+            for mut n in raw.nodes {
+                if n.category.is_empty() {
+                    n.category = category.clone();
+                }
+                if !categories.contains(&n.category) {
+                    categories.push(n.category.clone());
+                }
+                all_nodes.push(n);
+            }
+            all_edges.extend(raw.edges);
+        }
         let id_re = Regex::new(r"^[a-z][a-z0-9_]{0,63}$")?;
         let mut nodes = BTreeMap::new();
         let mut symbols = BTreeSet::new();
-        for n in raw.nodes {
+        let mut skipped_symbols = Vec::new();
+        let mut skipped_nodes = BTreeSet::new();
+        for n in all_nodes {
             if !id_re.is_match(&n.id) {
                 anyhow::bail!(
                     "graph: invalid node id {:?} (snake_case, <= 64 chars)",
@@ -166,7 +241,11 @@ impl ExposureGraph {
             match (n.kind, &n.symbol) {
                 (NodeKind::Asset, Some(sym)) => {
                     if !universe.contains(sym) {
-                        anyhow::bail!("graph: asset node {} references unknown symbol {sym}", n.id);
+                        if !id_re.is_match(&n.id) || !skipped_nodes.insert(n.id.clone()) {
+                            anyhow::bail!("graph: duplicate node id {}", n.id);
+                        }
+                        skipped_symbols.push(sym.clone());
+                        continue;
                     }
                     if !symbols.insert(sym.clone()) {
                         anyhow::bail!("graph: symbol {sym} used by more than one asset node");
@@ -187,7 +266,10 @@ impl ExposureGraph {
         let mut out: BTreeMap<String, Vec<Edge>> = BTreeMap::new();
         let mut seen = BTreeSet::new();
         let mut edge_count = 0;
-        for e in raw.edges {
+        for e in all_edges {
+            if skipped_nodes.contains(&e.to) && nodes.contains_key(&e.from) {
+                continue; // into an asset this universe does not trade
+            }
             let from = match (nodes.get(&e.from), nodes.get(&e.to)) {
                 (Some(f), Some(_)) => f,
                 _ => anyhow::bail!(
@@ -224,11 +306,24 @@ impl ExposureGraph {
             out.entry(e.from.clone()).or_default().push(e);
             edge_count += 1;
         }
+        skipped_symbols.sort();
         Ok(ExposureGraph {
             nodes,
             out,
             edge_count,
+            categories,
+            skipped_symbols,
         })
+    }
+
+    /// Map sections in load order.
+    pub fn categories(&self) -> &[String] {
+        &self.categories
+    }
+
+    /// Symbols on the map that the universe does not trade (left out).
+    pub fn skipped_symbols(&self) -> &[String] {
+        &self.skipped_symbols
     }
 
     /// Number of nodes.
@@ -501,6 +596,40 @@ weight = 0.5
         assert!(gold.paths[0].contains("-(+0.50)-> XAUTRY_G"));
     }
 
+    #[test]
+    fn assets_the_universe_does_not_trade_are_left_out() {
+        // The map may cover more assets than a given setup trades: those nodes are skipped,
+        // with the edges into them, instead of failing start-up.
+        let src = TINY.replace("XAUTRY_G", "DOGETRY");
+        let g = ExposureGraph::from_toml_str(&src, &sample_universe()).unwrap();
+        assert_eq!(g.skipped_symbols(), ["DOGETRY"]);
+        assert!(g.node("asset_gold").is_none());
+        let r = g.propagate(&[seed("a", Move::Up, 1.0)], 3, 0.6);
+        assert!(r
+            .iter()
+            .all(|p| p.symbol != "DOGETRY" && p.symbol != "XAUTRY_G"));
+    }
+
+    #[test]
+    fn sections_from_several_files_form_one_map() {
+        let core =
+            "category = \"Core\"\n[[nodes]]\nid = \"rates\"\nkind = \"macro\"\nlabel = \"Rates\"\n"
+                .to_string();
+        let gold = "category = \"Gold\"\n[[nodes]]\nid = \"asset_gold\"\nkind = \"asset\"\nlabel = \"Gold\"\nsymbol = \"XAUTRY_G\"\n[[edges]]\nfrom = \"rates\"\nto = \"asset_gold\"\nsign = -1\nweight = 0.5\n".to_string();
+        let g = ExposureGraph::from_sections(
+            &[("00_core".into(), core), ("50_gold".into(), gold)],
+            &sample_universe(),
+        )
+        .unwrap();
+        assert_eq!(g.categories(), ["Core", "Gold"]);
+        assert_eq!(g.node("rates").unwrap().category, "Core");
+        assert_eq!(g.node("asset_gold").unwrap().category, "Gold");
+        // The edge crosses sections.
+        let r = g.propagate(&[seed("rates", Move::Up, 1.0)], 3, 0.6);
+        assert_eq!(r[0].symbol, "XAUTRY_G");
+        assert!(r[0].impact < 0.0);
+    }
+
     fn expect_err(src: &str, needle: &str) {
         let err = ExposureGraph::from_toml_str(src, &sample_universe())
             .unwrap_err()
@@ -517,7 +646,6 @@ weight = 0.5
             &TINY.replace("sign = -1\nweight = 0.8", "sign = 2\nweight = 0.8"),
             "sign",
         );
-        expect_err(&TINY.replace("BTCTRY", "DOGETRY"), "unknown symbol");
         expect_err(&TINY.replace("XAUTRY_G", "BTCTRY"), "more than one");
         expect_err(&TINY.replace("symbol = \"BTCTRY\"\n", ""), "no symbol");
         expect_err(&TINY.replace("id = \"b\"", "id = \"a\""), "duplicate node");

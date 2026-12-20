@@ -1,0 +1,377 @@
+# Macro & markets (core): Rates, inflation, the lira, the dollar, risk appetite, safe havens, geopolitics and Turkish politics: the shared drivers every section connects to.
+# Semantics: a node 'up' means the quantity in its description rises. Edge sign +1 = target moves the same
+# way, -1 = opposite. Weights (0.2-0.8) are priors, not estimates; notes saying 'Uncertain' are contested.
+# Links may point to nodes in other files of this folder.
+
+category = "Macro & markets (core)"
+
+[[nodes]]
+id = "policy_rate_tr"
+kind = "macro"
+label = "TCMB policy rate"
+description = "Turkish central bank (TCMB) one-week repo policy rate and guidance. Up = hike / hawkish surprise, Down = cut / dovish."
+
+[[nodes]]
+id = "us_fed_rate"
+kind = "macro"
+label = "US Fed policy rate"
+description = "US Federal Reserve policy rate and guidance. Up = hike / hawkish surprise, Down = cut / dovish."
+
+[[nodes]]
+id = "inflation_tr"
+kind = "macro"
+label = "Turkish inflation"
+description = "Turkish inflation versus expectations. Up = hotter than expected."
+
+[[nodes]]
+id = "bond_yields_tr"
+kind = "macro"
+label = "Turkish bond yields"
+description = "Yields on Turkish government bonds. Up = yields rise (prices fall)."
+
+[[nodes]]
+id = "us_real_yields"
+kind = "macro"
+label = "US real yields"
+description = "US real interest rates. Up = rise."
+
+[[nodes]]
+id = "usd_strength"
+kind = "macro"
+label = "US dollar strength"
+description = "Broad US dollar strength (DXY). Up = USD stronger."
+
+[[nodes]]
+id = "try_depreciation_pressure"
+kind = "macro"
+label = "TRY depreciation pressure"
+description = "Pressure for the Turkish lira to weaken against USD. Up = more pressure (USDTRY rises)."
+
+[[nodes]]
+id = "global_recession_risk"
+kind = "macro"
+label = "Global recession risk"
+description = "Probability of a global economic downturn. Up = higher."
+
+[[nodes]]
+id = "us_tariffs_trade_war"
+kind = "macro"
+label = "Tariffs and trade war"
+description = "US-led tariffs and trade restrictions. Up = escalation."
+
+[[nodes]]
+id = "turkey_credit_rating"
+kind = "macro"
+label = "Turkey sovereign rating"
+description = "Sovereign credit rating or outlook actions on Turkey. Up = upgrade, Down = downgrade."
+
+[[nodes]]
+id = "pandemic_health_scare"
+kind = "macro"
+label = "Pandemic / health scare"
+description = "Outbreaks and travel restrictions. Up = worse."
+
+[[nodes]]
+id = "global_risk_appetite"
+kind = "factor"
+label = "Global risk appetite"
+description = "Global risk-on sentiment (equities, crypto, credit). Up = risk-on."
+
+[[nodes]]
+id = "safe_haven_demand"
+kind = "factor"
+label = "Safe-haven demand"
+description = "Flight to safety (gold, USD, cash-like instruments). Up = stronger."
+
+[[nodes]]
+id = "bist_equity_sentiment"
+kind = "factor"
+label = "BIST equity sentiment"
+description = "General direction of Borsa Istanbul equities. Up = BIST rises."
+
+[[nodes]]
+id = "geopolitical_conflict_risk"
+kind = "factor"
+label = "Geopolitical conflict risk"
+description = "Armed conflict, military escalation, sanctions. Up = escalation, Down = de-escalation / ceasefire."
+
+[[nodes]]
+id = "middle_east_conflict"
+kind = "region"
+label = "Middle East conflict"
+description = "Armed conflict or escalation involving Middle East states or shipping lanes. Up = escalation."
+
+[[nodes]]
+id = "russia_ukraine_conflict"
+kind = "region"
+label = "Russia-Ukraine conflict"
+description = "Escalation in the Russia-Ukraine war or Black Sea. Up = escalation."
+
+[[nodes]]
+id = "turkey_political_risk"
+kind = "region"
+label = "Turkey political risk"
+description = "Domestic political or institutional stress in Turkey (arrests, court rulings, cabinet or central-bank-independence shocks). Up = more risk."
+
+[[nodes]]
+id = "asset_fund_mm"
+kind = "asset"
+label = "Money market fund"
+symbol = "FUND_MM"
+
+[[nodes]]
+id = "asset_fund_ltb"
+kind = "asset"
+label = "Long-duration bond fund"
+symbol = "FUND_LTB"
+
+[[nodes]]
+id = "asset_usdtry"
+kind = "asset"
+label = "USD/TRY (up = lira weaker)"
+symbol = "USDTRY"
+
+[[edges]]
+from = "ecdsa_break_risk"
+to = "safe_haven_demand"
+sign = 1
+weight = 0.5
+note = "Loss of confidence in crypto-assets and digital signatures tends to push capital to gold. Uncertain: scale of rotation is unproven."
+
+[[edges]]
+from = "policy_rate_tr"
+to = "asset_fund_ltb"
+sign = -1
+weight = 0.45
+note = "Hikes reprice duration immediately; long bond funds lose NAV."
+
+[[edges]]
+from = "policy_rate_tr"
+to = "bond_yields_tr"
+sign = 1
+weight = 0.75
+note = "Policy rate anchors the curve. Uncertain: long yields can fall if a hike boosts credibility."
+
+[[edges]]
+from = "policy_rate_tr"
+to = "asset_fund_mm"
+sign = 1
+weight = 0.5
+note = "Money market funds roll at the higher short rate."
+
+[[edges]]
+from = "policy_rate_tr"
+to = "try_depreciation_pressure"
+sign = -1
+weight = 0.5
+note = "Higher carry supports the lira. Uncertain: a hike seen as too small can weaken it."
+
+[[edges]]
+from = "policy_rate_tr"
+to = "bist_equity_sentiment"
+sign = -1
+weight = 0.3
+note = "Higher discount rates and slower credit growth weigh on equities."
+
+[[edges]]
+from = "bond_yields_tr"
+to = "asset_fund_ltb"
+sign = -1
+weight = 0.8
+note = "Direct duration effect on bond fund NAV."
+
+[[edges]]
+from = "bond_yields_tr"
+to = "asset_fund_mm"
+sign = 1
+weight = 0.3
+note = "Higher short yields lift money-market returns with a lag."
+
+[[edges]]
+from = "inflation_tr"
+to = "policy_rate_tr"
+sign = 1
+weight = 0.5
+note = "Hot inflation raises the odds of tightening or delayed cuts."
+
+[[edges]]
+from = "inflation_tr"
+to = "try_depreciation_pressure"
+sign = 1
+weight = 0.5
+note = "Faster inflation erodes real lira value."
+
+[[edges]]
+from = "inflation_tr"
+to = "bond_yields_tr"
+sign = 1
+weight = 0.5
+note = "Inflation premium lifts yields."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_usdtry"
+sign = 1
+weight = 0.8
+note = "Definitional: USDTRY rises as the lira weakens."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_fund_ltb"
+sign = -1
+weight = 0.3
+note = "Lira stress lifts yields and risk premia."
+
+[[edges]]
+from = "turkey_political_risk"
+to = "try_depreciation_pressure"
+sign = 1
+weight = 0.7
+note = "Institutional shocks trigger capital outflows and reserve sales."
+
+[[edges]]
+from = "turkey_political_risk"
+to = "bist_equity_sentiment"
+sign = -1
+weight = 0.7
+note = "Local equities reprice on political risk premium."
+
+[[edges]]
+from = "turkey_credit_rating"
+to = "try_depreciation_pressure"
+sign = -1
+weight = 0.5
+note = "Upgrades attract inflows."
+
+[[edges]]
+from = "turkey_credit_rating"
+to = "bist_equity_sentiment"
+sign = 1
+weight = 0.5
+note = "Lower sovereign risk premium helps equities, banks most."
+
+[[edges]]
+from = "us_fed_rate"
+to = "us_real_yields"
+sign = 1
+weight = 0.7
+note = "Policy rate drives real yields."
+
+[[edges]]
+from = "us_real_yields"
+to = "bond_yields_tr"
+sign = 1
+weight = 0.3
+note = "Global yields spill over into emerging markets."
+
+[[edges]]
+from = "us_fed_rate"
+to = "usd_strength"
+sign = 1
+weight = 0.5
+note = "Higher US rates support the dollar."
+
+[[edges]]
+from = "usd_strength"
+to = "try_depreciation_pressure"
+sign = 1
+weight = 0.45
+note = "Dollar strength pressures emerging-market currencies."
+
+[[edges]]
+from = "us_tariffs_trade_war"
+to = "global_risk_appetite"
+sign = -1
+weight = 0.5
+note = "Tariff escalation is risk-off."
+
+[[edges]]
+from = "us_tariffs_trade_war"
+to = "usd_strength"
+sign = 1
+weight = 0.3
+note = "Safe-haven USD bid. Uncertain: tariffs can also weaken the USD."
+
+[[edges]]
+from = "global_recession_risk"
+to = "global_risk_appetite"
+sign = -1
+weight = 0.6
+note = "Growth fears are risk-off."
+
+[[edges]]
+from = "global_recession_risk"
+to = "safe_haven_demand"
+sign = 1
+weight = 0.4
+note = "Defensive rotation."
+
+[[edges]]
+from = "pandemic_health_scare"
+to = "global_risk_appetite"
+sign = -1
+weight = 0.5
+note = "Risk-off."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "bist_equity_sentiment"
+sign = 1
+weight = 0.5
+note = "Emerging-market equities follow global risk."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "safe_haven_demand"
+sign = -1
+weight = 0.6
+note = "Risk-on drains safe-haven demand."
+
+[[edges]]
+from = "safe_haven_demand"
+to = "asset_fund_mm"
+sign = 1
+weight = 0.15
+note = "Domestic cash-like parking. Uncertain: not a true global safe haven."
+
+[[edges]]
+from = "safe_haven_demand"
+to = "asset_usdtry"
+sign = 1
+weight = 0.2
+note = "Flight to USD. Uncertain."
+
+[[edges]]
+from = "oil_price"
+to = "inflation_tr"
+sign = 1
+weight = 0.35
+note = "Turkey is a net energy importer."
+
+[[edges]]
+from = "middle_east_conflict"
+to = "geopolitical_conflict_risk"
+sign = 1
+weight = 0.8
+note = "Direct escalation channel."
+
+[[edges]]
+from = "russia_ukraine_conflict"
+to = "geopolitical_conflict_risk"
+sign = 1
+weight = 0.7
+note = "Direct escalation channel."
+
+[[edges]]
+from = "geopolitical_conflict_risk"
+to = "safe_haven_demand"
+sign = 1
+weight = 0.6
+note = "Flight to safety."
+
+[[edges]]
+from = "geopolitical_conflict_risk"
+to = "global_risk_appetite"
+sign = -1
+weight = 0.5
+note = "Risk-off."

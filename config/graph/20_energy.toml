@@ -1,0 +1,150 @@
+# Energy & oil: Oil supply and prices, fuel and electricity demand, refiners and energy producers.
+# Semantics: a node 'up' means the quantity in its description rises. Edge sign +1 = target moves the same
+# way, -1 = opposite. Weights (0.2-0.8) are priors, not estimates; notes saying 'Uncertain' are contested.
+# Links may point to nodes in other files of this folder.
+
+category = "Energy & oil"
+
+[[nodes]]
+id = "fuel_price_regulation"
+kind = "sector"
+label = "Fuel price regulation"
+description = "Price caps, windfall taxes or other controls on refiners and fuel retail. Up = tighter."
+
+[[nodes]]
+id = "oil_price"
+kind = "macro"
+label = "Oil price"
+description = "Brent crude price. Up = rises."
+
+[[nodes]]
+id = "electricity_fuel_demand"
+kind = "factor"
+label = "Electricity and fuel demand"
+description = "Energy demand for power and fuels. Up = rises."
+
+[[nodes]]
+id = "asset_tuprs"
+kind = "asset"
+label = "Tupras (refiner)"
+symbol = "TUPRS"
+
+[[edges]]
+from = "datacenter_power_demand"
+to = "electricity_fuel_demand"
+sign = 1
+weight = 0.6
+note = "Adds to aggregate electricity demand."
+
+[[edges]]
+from = "electricity_fuel_demand"
+to = "oil_price"
+sign = 1
+weight = 0.2
+note = "Mostly gas and power rather than oil, so weak. Uncertain."
+
+[[edges]]
+from = "electricity_fuel_demand"
+to = "asset_tuprs"
+sign = 1
+weight = 0.25
+note = "Refiner benefits only indirectly from fuel demand. Uncertain: weak link."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_tuprs"
+sign = 1
+weight = 0.4
+note = "Large cap with moderate beta."
+
+[[edges]]
+from = "global_recession_risk"
+to = "oil_price"
+sign = -1
+weight = 0.5
+note = "Weaker demand lowers crude."
+
+[[edges]]
+from = "pandemic_health_scare"
+to = "oil_price"
+sign = -1
+weight = 0.3
+note = "Lower travel demand cuts fuel consumption."
+
+[[edges]]
+from = "oil_price"
+to = "asset_tuprs"
+sign = 1
+weight = 0.5
+note = "Higher crude raises product prices and inventory gains. Uncertain: refining margins may compress if crude outpaces products."
+
+[[edges]]
+from = "middle_east_conflict"
+to = "oil_price"
+sign = 1
+weight = 0.6
+note = "Supply-route and producer risk. Uncertain: depends on whether supply is actually disrupted."
+
+[[edges]]
+from = "russia_ukraine_conflict"
+to = "oil_price"
+sign = 1
+weight = 0.3
+note = "Smaller direct oil exposure; more gas and grain."
+
+[[edges]]
+from = "geopolitical_conflict_risk"
+to = "oil_price"
+sign = 1
+weight = 0.4
+note = "Risk premium on supply. Uncertain: depends on region."
+
+[[edges]]
+from = "fuel_price_regulation"
+to = "asset_tuprs"
+sign = -1
+weight = 0.55
+note = "Price caps and windfall taxes squeeze refining margins."
+
+# ---- Added 2026-12-20: oil supply and US energy producers -------------------------------
+
+[[nodes]]
+id = "opec_supply_policy"
+kind = "sector"
+label = "OPEC+ supply policy"
+description = "OPEC+ production decisions. Up = tighter supply (output cuts)."
+
+[[nodes]]
+id = "asset_xle"
+kind = "asset"
+label = "US energy ETF"
+description = "Energy Select Sector SPDR, XLE (USD): Exxon, Chevron and other US oil and gas producers."
+symbol = "XLE"
+
+[[edges]]
+from = "opec_supply_policy"
+to = "oil_price"
+sign = 1
+weight = 0.6
+note = "Cuts tighten supply and lift crude prices."
+
+[[edges]]
+from = "oil_price"
+to = "asset_xle"
+sign = 1
+weight = 0.75
+note = "Producer earnings track crude and gas prices."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_xle"
+sign = 1
+weight = 0.25
+note = "Moderate equity beta."
+
+[[edges]]
+from = "opec_supply_policy"
+to = "asset_tuprs"
+sign = 1
+weight = 0.15
+note = "Via higher product prices. Uncertain: crude cost rises too."

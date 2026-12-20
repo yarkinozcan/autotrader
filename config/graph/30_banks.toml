@@ -1,0 +1,209 @@
+# Banks & finance: Turkish and US banks: rates, margins, regulation and credit risk.
+# Semantics: a node 'up' means the quantity in its description rises. Edge sign +1 = target moves the same
+# way, -1 = opposite. Weights (0.2-0.8) are priors, not estimates; notes saying 'Uncertain' are contested.
+# Links may point to nodes in other files of this folder.
+
+category = "Banks & finance"
+
+[[nodes]]
+id = "bank_sector_regulation"
+kind = "sector"
+label = "Bank sector regulation"
+description = "Windfall or higher taxes on banks, loan-growth caps, higher reserve requirements. Up = tighter / costlier for banks."
+
+[[nodes]]
+id = "asset_akbnk"
+kind = "asset"
+label = "Akbank (bank)"
+symbol = "AKBNK"
+
+[[edges]]
+from = "policy_rate_tr"
+to = "asset_akbnk"
+sign = -1
+weight = 0.2
+note = "Deposit costs reprice faster than loans so margins can compress. Uncertain: banks can benefit from higher securities yields."
+
+[[edges]]
+from = "bond_yields_tr"
+to = "asset_akbnk"
+sign = -1
+weight = 0.2
+note = "Mark-to-market losses on securities books. Uncertain."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_akbnk"
+sign = -1
+weight = 0.3
+note = "FX-funded balance sheets and risk premia hurt banks. Uncertain."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_akbnk"
+sign = 1
+weight = 0.65
+note = "Banks have the highest beta to BIST sentiment."
+
+[[edges]]
+from = "bank_sector_regulation"
+to = "asset_akbnk"
+sign = -1
+weight = 0.6
+note = "Taxes and caps cut bank profitability."
+
+# ---- Added 2026-12-20: more Turkish banks (same drivers as Akbank) and US banks -----------
+
+[[nodes]]
+id = "asset_garan"
+kind = "asset"
+label = "Garanti BBVA"
+description = "Garanti BBVA shares (TRY). Large private Turkish bank."
+symbol = "GARAN"
+
+[[edges]]
+from = "policy_rate_tr"
+to = "asset_garan"
+sign = -1
+weight = 0.2
+note = "Same channel as Akbank: Deposit costs reprice faster than loans so margins can compress. Uncertain: banks can benefit from higher securities yields."
+
+[[edges]]
+from = "bond_yields_tr"
+to = "asset_garan"
+sign = -1
+weight = 0.2
+note = "Same channel as Akbank: Mark-to-market losses on securities books. Uncertain."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_garan"
+sign = -1
+weight = 0.3
+note = "Same channel as Akbank: FX-funded balance sheets and risk premia hurt banks. Uncertain."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_garan"
+sign = 1
+weight = 0.65
+note = "Same channel as Akbank: Banks have the highest beta to BIST sentiment."
+
+[[edges]]
+from = "bank_sector_regulation"
+to = "asset_garan"
+sign = -1
+weight = 0.6
+note = "Same channel as Akbank: Taxes and caps cut bank profitability."
+
+[[nodes]]
+id = "asset_ykbnk"
+kind = "asset"
+label = "Yapı Kredi"
+description = "Yapı Kredi shares (TRY). Large private Turkish bank (Koç group)."
+symbol = "YKBNK"
+
+[[edges]]
+from = "policy_rate_tr"
+to = "asset_ykbnk"
+sign = -1
+weight = 0.2
+note = "Same channel as Akbank: Deposit costs reprice faster than loans so margins can compress. Uncertain: banks can benefit from higher securities yields."
+
+[[edges]]
+from = "bond_yields_tr"
+to = "asset_ykbnk"
+sign = -1
+weight = 0.2
+note = "Same channel as Akbank: Mark-to-market losses on securities books. Uncertain."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_ykbnk"
+sign = -1
+weight = 0.3
+note = "Same channel as Akbank: FX-funded balance sheets and risk premia hurt banks. Uncertain."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_ykbnk"
+sign = 1
+weight = 0.65
+note = "Same channel as Akbank: Banks have the highest beta to BIST sentiment."
+
+[[edges]]
+from = "bank_sector_regulation"
+to = "asset_ykbnk"
+sign = -1
+weight = 0.6
+note = "Same channel as Akbank: Taxes and caps cut bank profitability."
+
+[[nodes]]
+id = "asset_isctr"
+kind = "asset"
+label = "İş Bankası"
+description = "Türkiye İş Bankası C shares (TRY). Largest private Turkish bank."
+symbol = "ISCTR"
+
+[[edges]]
+from = "policy_rate_tr"
+to = "asset_isctr"
+sign = -1
+weight = 0.2
+note = "Same channel as Akbank: Deposit costs reprice faster than loans so margins can compress. Uncertain: banks can benefit from higher securities yields."
+
+[[edges]]
+from = "bond_yields_tr"
+to = "asset_isctr"
+sign = -1
+weight = 0.2
+note = "Same channel as Akbank: Mark-to-market losses on securities books. Uncertain."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_isctr"
+sign = -1
+weight = 0.3
+note = "Same channel as Akbank: FX-funded balance sheets and risk premia hurt banks. Uncertain."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_isctr"
+sign = 1
+weight = 0.65
+note = "Same channel as Akbank: Banks have the highest beta to BIST sentiment."
+
+[[edges]]
+from = "bank_sector_regulation"
+to = "asset_isctr"
+sign = -1
+weight = 0.6
+note = "Same channel as Akbank: Taxes and caps cut bank profitability."
+
+[[nodes]]
+id = "asset_xlf"
+kind = "asset"
+label = "US financials ETF"
+description = "Financial Select Sector SPDR, XLF (USD): large US banks, insurers and brokers."
+symbol = "XLF"
+
+[[edges]]
+from = "global_recession_risk"
+to = "asset_xlf"
+sign = -1
+weight = 0.45
+note = "Recessions raise loan losses and cut deal activity."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_xlf"
+sign = 1
+weight = 0.5
+note = "Cyclical sector with solid equity beta."
+
+[[edges]]
+from = "us_fed_rate"
+to = "asset_xlf"
+sign = 1
+weight = 0.15
+note = "Higher rates widen lending margins. Uncertain: they also raise credit risk and deposit costs."

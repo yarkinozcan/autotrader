@@ -14,8 +14,7 @@ fn config_path(rel: &str) -> PathBuf {
 }
 
 fn graph() -> ExposureGraph {
-    let src = std::fs::read_to_string(config_path("graph.toml")).unwrap();
-    ExposureGraph::from_toml_str(&src, &sample_universe()).unwrap()
+    ExposureGraph::load(&config_path("graph"), &sample_universe()).unwrap()
 }
 
 fn run(g: &ExposureGraph, node: &str, d: Move, s: f64) -> BTreeMap<String, f64> {
@@ -34,7 +33,7 @@ fn run(g: &ExposureGraph, node: &str, d: Move, s: f64) -> BTreeMap<String, f64> 
 #[test]
 fn shipped_graph_loads_with_expected_size_and_every_asset_reachable() {
     let g = graph();
-    assert!((40..=60).contains(&g.node_count()), "{}", g.node_count());
+    assert!((40..=100).contains(&g.node_count()), "{}", g.node_count());
     assert!(g.edge_count() >= 80);
     let sample = sample_universe();
     let covered: Vec<&str> = g
@@ -49,7 +48,19 @@ fn shipped_graph_loads_with_expected_size_and_every_asset_reachable() {
             a.symbol
         );
     }
-    // every seed node reaches at least one asset (some scenarios are deliberately weak: see README)
+    // every seed node reaches at least one asset of the live universe (some scenarios are
+    // deliberately weak: see README)
+    #[derive(Deserialize)]
+    struct Live {
+        universe: at_core::UniverseConfig,
+    }
+    let live: Live =
+        toml::from_str(&std::fs::read_to_string(config_path("live-paper.toml")).unwrap()).unwrap();
+    let g = ExposureGraph::load(
+        &config_path("graph"),
+        &at_core::AssetUniverse::from_config(&live.universe).unwrap(),
+    )
+    .unwrap();
     for n in g.seed_nodes() {
         let seeds = [Seed {
             node_id: n.id.clone(),
@@ -149,7 +160,15 @@ fn sector_policy_nodes_hit_their_sector() {
 
 #[test]
 fn every_edge_has_a_note_and_moderate_weight() {
-    let src = std::fs::read_to_string(config_path("graph.toml")).unwrap();
+    let mut src = String::new();
+    for f in std::fs::read_dir(config_path("graph")).unwrap() {
+        let text = std::fs::read_to_string(f.unwrap().path()).unwrap();
+        // Keep only the edges of each file (sections have their own top-level keys).
+        if let Some(i) = text.find("[[edges]]") {
+            src.push_str(&text[i..]);
+            src.push('\n');
+        }
+    }
     #[derive(Deserialize)]
     struct E {
         weight: f64,
@@ -187,4 +206,77 @@ fn example_config_parses_and_validates() {
         ReasonConfig::default(),
         "example documents the defaults"
     );
+}
+
+/// The shipped map is split into sections, and the live config's assets are all on it.
+#[test]
+fn shipped_map_has_sections_and_covers_every_live_asset() {
+    let g = graph();
+    assert_eq!(
+        g.categories(),
+        [
+            "Macro & markets (core)",
+            "Technology & AI",
+            "Energy & oil",
+            "Banks & finance",
+            "Defense, industry & consumer",
+            "Crypto",
+            "Gold"
+        ]
+    );
+    #[derive(Deserialize)]
+    struct Live {
+        universe: at_core::UniverseConfig,
+    }
+    let live: Live =
+        toml::from_str(&std::fs::read_to_string(config_path("live-paper.toml")).unwrap()).unwrap();
+    let universe = at_core::AssetUniverse::from_config(&live.universe).unwrap();
+    let full = ExposureGraph::load(&config_path("graph"), &universe).unwrap();
+    assert!(
+        full.skipped_symbols().is_empty(),
+        "{:?}",
+        full.skipped_symbols()
+    );
+    for a in universe.iter() {
+        assert!(
+            full.nodes()
+                .any(|n| n.symbol.as_deref() == Some(a.symbol.as_str())),
+            "{} has no node on the map",
+            a.symbol
+        );
+    }
+}
+
+/// Spot checks of the new sector links, on the live universe.
+#[test]
+fn new_sector_links_point_the_right_way() {
+    #[derive(Deserialize)]
+    struct Live {
+        universe: at_core::UniverseConfig,
+    }
+    let live: Live =
+        toml::from_str(&std::fs::read_to_string(config_path("live-paper.toml")).unwrap()).unwrap();
+    let universe = at_core::AssetUniverse::from_config(&live.universe).unwrap();
+    let g = ExposureGraph::load(&config_path("graph"), &universe).unwrap();
+    let ai = run(&g, "hyperscaler_capex", Move::Up, 1.0);
+    assert!(ai["NVDA"] > 0.3 && ai["SMH"] > 0.2, "{ai:?}");
+    let curbs = run(&g, "ai_chip_export_controls", Move::Up, 1.0);
+    assert!(curbs["NVDA"] < -0.3 && curbs["SMH"] < -0.2);
+    let oil = run(&g, "opec_supply_policy", Move::Up, 1.0);
+    assert!(
+        oil["XLE"] > 0.2 && oil["PGSUS"] < 0.0 && oil["THYAO"] < 0.0,
+        "{oil:?}"
+    );
+    let hike = run(&g, "policy_rate_tr", Move::Up, 1.0);
+    for bank in ["AKBNK", "GARAN", "YKBNK", "ISCTR"] {
+        assert!(hike[bank] < 0.0, "{bank}: {hike:?}");
+    }
+    let steel = run(&g, "global_recession_risk", Move::Up, 1.0);
+    assert!(steel["EREGL"] < 0.0 && steel["FROTO"] < 0.0 && steel["XLF"] < 0.0);
+    let war = run(&g, "defense_demand", Move::Up, 1.0);
+    assert!(war["ASELS"] > 0.3 && war["ITA"] > 0.3);
+    let hack = run(&g, "crypto_security_incident", Move::Up, 1.0);
+    for coin in ["SOLTRY", "XRPTRY", "AVAXTRY", "FETTRY"] {
+        assert!(hack[coin] < 0.0, "{coin}");
+    }
 }

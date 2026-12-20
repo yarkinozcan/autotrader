@@ -10,7 +10,7 @@
 #  - Verify every URL marked "VERIFY BEFORE USE" in [ingest].
 #  - Add this year's religious holidays and half days to [execution.calendar].
 
-graph_path = "config/graph.toml"
+graph_path = "config/graph"         # one file per section: core, tech & AI, energy, banks, ...
 
 # Tradeable universe. Base currency TRY. Symbols match at_core::testkit::sample_universe().
 # Fund codes FUND_MM / FUND_LTB are placeholders: replace with real TEFAS fund codes you hold.

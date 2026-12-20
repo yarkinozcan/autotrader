@@ -7,7 +7,7 @@
 #   B. Quantum ECDSA-break paper (Nov 4) -> amplified -> denied by a wire service (Nov 5)
 #   C. Regional armed conflict breaks on Saturday Nov 7 while BIST, gold and CME are closed
 
-graph_path = "config/graph.toml"
+graph_path = "config/graph"         # one file per section: core, tech & AI, energy, banks, ...
 
 [replay]
 from = "2026-10-26T08:00:00Z"

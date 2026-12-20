@@ -30,7 +30,7 @@ See `config/examples/reasoning.toml`. Defaults: `provider = "rule_based"` (never
    analysed. `Corroborated`: only if credibility rose >= 0.15 since the last analysis (a re-analysis may repeat a signal;
    the risk layer's idempotency key drops duplicates). Single-flight per event. Memory pruned after `memo_retention_hours`.
 2. **Triage** returns `{relevant, catalyst, horizon, summary, seeds[{node_id, direction, strength}]}`.
-3. **Propagation** over `config/graph.toml`: simple paths up to `max_depth` edges,
+3. **Propagation** over `config/graph/` (one file per section): simple paths up to `max_depth` edges,
    `impact = strength * dir * prod(sign*weight) * decay^(hops-1)`, summed per asset (clamped to +-1), top 3 paths kept.
 4. **Specialist** (`geopolitics_politics` / `macro_rates` / `technology_crypto` / `generalist`, chosen by catalyst) rates each
    candidate. **Direction always comes from the graph sign**; the model can only agree or disagree.

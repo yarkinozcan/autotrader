@@ -1,0 +1,384 @@
+# Defense, industry & consumer: Defense, airlines and tourism, steel, autos, retail, telecom and holdings.
+# Semantics: a node 'up' means the quantity in its description rises. Edge sign +1 = target moves the same
+# way, -1 = opposite. Weights (0.2-0.8) are priors, not estimates; notes saying 'Uncertain' are contested.
+# Links may point to nodes in other files of this folder.
+
+category = "Defense, industry & consumer"
+
+[[nodes]]
+id = "aviation_regulation"
+kind = "sector"
+label = "Aviation regulation"
+description = "Airspace closures, safety groundings, fuel or passenger taxes, slot rules. Up = tighter / costlier for airlines."
+
+[[nodes]]
+id = "defense_spending_policy"
+kind = "sector"
+label = "Defense spending policy"
+description = "Government defense budgets, procurement awards and export approvals. Up = more spending."
+
+[[nodes]]
+id = "defense_demand"
+kind = "sector"
+label = "Defense demand"
+description = "Order flow and expected revenue of defense contractors. Up = rises."
+
+[[nodes]]
+id = "tourism_demand_tr"
+kind = "sector"
+label = "Turkey tourism and air-travel demand"
+description = "Passenger demand to/from Turkey. Up = rises."
+
+[[nodes]]
+id = "asset_thyao"
+kind = "asset"
+label = "Turkish Airlines"
+symbol = "THYAO"
+
+[[nodes]]
+id = "asset_asels"
+kind = "asset"
+label = "Aselsan (defense)"
+symbol = "ASELS"
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_thyao"
+sign = 1
+weight = 0.5
+note = "High-beta BIST100 constituent."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_asels"
+sign = 1
+weight = 0.3
+note = "Defense is less cyclical than the index."
+
+[[edges]]
+from = "pandemic_health_scare"
+to = "tourism_demand_tr"
+sign = -1
+weight = 0.7
+note = "Travel restrictions and fear cut demand."
+
+[[edges]]
+from = "oil_price"
+to = "asset_thyao"
+sign = -1
+weight = 0.5
+note = "Jet fuel is a large share of airline costs; partially hedged."
+
+[[edges]]
+from = "geopolitical_conflict_risk"
+to = "defense_demand"
+sign = 1
+weight = 0.7
+note = "Conflict raises procurement and order backlog."
+
+[[edges]]
+from = "geopolitical_conflict_risk"
+to = "tourism_demand_tr"
+sign = -1
+weight = 0.4
+note = "Regional conflict deters travel to Turkey."
+
+[[edges]]
+from = "geopolitical_conflict_risk"
+to = "asset_thyao"
+sign = -1
+weight = 0.3
+note = "Airspace closures and rerouting on a hub near conflict regions."
+
+[[edges]]
+from = "defense_spending_policy"
+to = "defense_demand"
+sign = 1
+weight = 0.8
+note = "Budgets and awards drive revenue."
+
+[[edges]]
+from = "defense_demand"
+to = "asset_asels"
+sign = 1
+weight = 0.75
+note = "Aselsan is the main listed local defense contractor."
+
+[[edges]]
+from = "tourism_demand_tr"
+to = "asset_thyao"
+sign = 1
+weight = 0.6
+note = "Inbound and outbound traffic drive airline revenue."
+
+[[edges]]
+from = "aviation_regulation"
+to = "asset_thyao"
+sign = -1
+weight = 0.5
+note = "Higher costs and capacity limits."
+
+# ---- Added 2026-12-20: airlines, steel, autos, retail, telecom, holdings, US defense ------
+
+[[nodes]]
+id = "global_steel_demand"
+kind = "sector"
+label = "Global steel demand"
+description = "World steel demand and prices (China property, construction, autos). Up = stronger."
+
+[[nodes]]
+id = "european_auto_demand"
+kind = "sector"
+label = "European car demand"
+description = "Vehicle demand in Europe, the main export market of Turkish carmakers. Up = stronger."
+
+[[nodes]]
+id = "tr_consumer_demand"
+kind = "sector"
+label = "Turkish consumer demand"
+description = "Turkish household spending and real wages. Up = stronger."
+
+[[edges]]
+from = "global_recession_risk"
+to = "global_steel_demand"
+sign = -1
+weight = 0.5
+note = "Construction and industry cut steel use in downturns."
+
+[[edges]]
+from = "us_tariffs_trade_war"
+to = "global_steel_demand"
+sign = -1
+weight = 0.3
+note = "Steel tariffs and trade diversion depress prices outside protected markets."
+
+[[edges]]
+from = "global_recession_risk"
+to = "european_auto_demand"
+sign = -1
+weight = 0.5
+note = "Car purchases are deferred in downturns."
+
+[[edges]]
+from = "policy_rate_tr"
+to = "tr_consumer_demand"
+sign = -1
+weight = 0.4
+note = "Higher rates make credit expensive and reward saving."
+
+[[edges]]
+from = "inflation_tr"
+to = "tr_consumer_demand"
+sign = -1
+weight = 0.3
+note = "Inflation erodes real wages. Uncertain: households may front-load purchases."
+
+[[nodes]]
+id = "asset_pgsus"
+kind = "asset"
+label = "Pegasus Airlines"
+description = "Pegasus shares (TRY). Low-cost airline."
+symbol = "PGSUS"
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_pgsus"
+sign = 1
+weight = 0.53
+note = "Same channel as Turkish Airlines, slightly higher beta: High-beta BIST100 constituent."
+
+[[edges]]
+from = "oil_price"
+to = "asset_pgsus"
+sign = -1
+weight = 0.53
+note = "Same channel as Turkish Airlines, slightly higher beta: Jet fuel is a large share of airline costs; partially hedged."
+
+[[edges]]
+from = "geopolitical_conflict_risk"
+to = "asset_pgsus"
+sign = -1
+weight = 0.32
+note = "Same channel as Turkish Airlines, slightly higher beta: Airspace closures and rerouting on a hub near conflict regions."
+
+[[edges]]
+from = "tourism_demand_tr"
+to = "asset_pgsus"
+sign = 1
+weight = 0.63
+note = "Same channel as Turkish Airlines, slightly higher beta: Inbound and outbound traffic drive airline revenue."
+
+[[edges]]
+from = "aviation_regulation"
+to = "asset_pgsus"
+sign = -1
+weight = 0.53
+note = "Same channel as Turkish Airlines, slightly higher beta: Higher costs and capacity limits."
+
+[[nodes]]
+id = "asset_eregl"
+kind = "asset"
+label = "Ereğli Demir Çelik"
+description = "Erdemir shares (TRY). Turkey's largest flat steel maker."
+symbol = "EREGL"
+
+[[edges]]
+from = "global_steel_demand"
+to = "asset_eregl"
+sign = 1
+weight = 0.6
+note = "Steel prices drive margins."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_eregl"
+sign = 1
+weight = 0.45
+note = "Large BIST100 constituent."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_eregl"
+sign = 1
+weight = 0.15
+note = "Dollar-linked prices help in lira terms. Uncertain."
+
+[[nodes]]
+id = "asset_froto"
+kind = "asset"
+label = "Ford Otosan"
+description = "Ford Otosan shares (TRY). Carmaker, mostly exporting to Europe."
+symbol = "FROTO"
+
+[[edges]]
+from = "european_auto_demand"
+to = "asset_froto"
+sign = 1
+weight = 0.6
+note = "Exports to Europe are most of its sales."
+
+[[edges]]
+from = "tr_consumer_demand"
+to = "asset_froto"
+sign = 1
+weight = 0.2
+note = "Domestic car sales."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_froto"
+sign = 1
+weight = 0.45
+note = "Large BIST100 constituent."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_froto"
+sign = 1
+weight = 0.2
+note = "Euro revenues are worth more lira. Uncertain: imported parts cost more too."
+
+[[nodes]]
+id = "asset_bimas"
+kind = "asset"
+label = "BİM"
+description = "BİM shares (TRY). Discount grocery chain: defensive."
+symbol = "BIMAS"
+
+[[edges]]
+from = "tr_consumer_demand"
+to = "asset_bimas"
+sign = 1
+weight = 0.3
+note = "Sales volume follows household spending, though discounters gain share when budgets tighten."
+
+[[edges]]
+from = "inflation_tr"
+to = "asset_bimas"
+sign = 1
+weight = 0.15
+note = "Nominal sales grow with food inflation. Uncertain."
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_bimas"
+sign = 1
+weight = 0.35
+note = "Defensive: lower beta than the index."
+
+[[nodes]]
+id = "asset_tcell"
+kind = "asset"
+label = "Turkcell"
+description = "Turkcell shares (TRY). Largest Turkish mobile operator: defensive."
+symbol = "TCELL"
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_tcell"
+sign = 1
+weight = 0.4
+note = "Large constituent with moderate beta."
+
+[[edges]]
+from = "try_depreciation_pressure"
+to = "asset_tcell"
+sign = -1
+weight = 0.2
+note = "Dollar costs for network equipment. Uncertain: prices adjust over time."
+
+[[nodes]]
+id = "asset_kchol"
+kind = "asset"
+label = "Koç Holding"
+description = "Koç Holding shares (TRY). Conglomerate: Tüpraş, Ford Otosan, Yapı Kredi, Arçelik and more."
+symbol = "KCHOL"
+
+[[edges]]
+from = "bist_equity_sentiment"
+to = "asset_kchol"
+sign = 1
+weight = 0.6
+note = "Moves with the broad market."
+
+[[edges]]
+from = "tr_consumer_demand"
+to = "asset_kchol"
+sign = 1
+weight = 0.2
+note = "Retail, durables and autos."
+
+[[edges]]
+from = "oil_price"
+to = "asset_kchol"
+sign = 1
+weight = 0.1
+note = "Through its Tüpraş stake. Uncertain: weak link."
+
+[[nodes]]
+id = "asset_ita"
+kind = "asset"
+label = "US defense ETF"
+description = "iShares U.S. Aerospace & Defense ETF, ITA (USD)."
+symbol = "ITA"
+
+[[edges]]
+from = "defense_demand"
+to = "asset_ita"
+sign = 1
+weight = 0.6
+note = "Higher defense budgets lift US contractors."
+
+[[edges]]
+from = "geopolitical_conflict_risk"
+to = "asset_ita"
+sign = 1
+weight = 0.3
+note = "Conflicts raise expected procurement."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_ita"
+sign = 1
+weight = 0.25
+note = "Moderate equity beta."

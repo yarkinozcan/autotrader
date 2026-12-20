@@ -13,7 +13,7 @@
 #  - Verify every URL marked "VERIFY BEFORE USE" in [ingest].
 #  - Add this year's religious holidays and half days to [execution.calendar].
 
-graph_path = "config/graph.toml"
+graph_path = "config/graph"         # one file per section: core, tech & AI, energy, banks, ...
 
 # Tradeable universe. Base currency TRY. Symbols match at_core::testkit::sample_universe().
 # Fund codes FUND_MM / FUND_LTB are placeholders: replace with real TEFAS fund codes you hold.
@@ -118,7 +118,181 @@ venue = "us_equity"                 # NYSE/Nasdaq hours: 17:30-00:00 Istanbul in
 currency = "USD"
 lot_size = 0.1
 min_qty = 0.1
-groups = ["us_futures"]
+groups = ["us_equity", "us_tech"]
+
+# ---- Added 2026-12-20: more sectors (BIST ~15 min delayed, US real time, crypto real time) ----
+
+[[universe.assets]]
+symbol = "GARAN"
+name = "Garanti BBVA"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "bist_banks", "risk_on"]
+
+[[universe.assets]]
+symbol = "YKBNK"
+name = "Yapı Kredi"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "bist_banks", "risk_on"]
+
+[[universe.assets]]
+symbol = "ISCTR"
+name = "İş Bankası"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "bist_banks", "risk_on"]
+
+[[universe.assets]]
+symbol = "PGSUS"
+name = "Pegasus"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "airlines", "risk_on"]
+
+[[universe.assets]]
+symbol = "EREGL"
+name = "Ereğli Demir Çelik"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "industrials"]
+
+[[universe.assets]]
+symbol = "FROTO"
+name = "Ford Otosan"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "industrials"]
+
+[[universe.assets]]
+symbol = "BIMAS"
+name = "BİM"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "consumer"]
+
+[[universe.assets]]
+symbol = "TCELL"
+name = "Turkcell"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "telecom"]
+
+[[universe.assets]]
+symbol = "KCHOL"
+name = "Koç Holding"
+class = "bist_equity"
+venue = "bist"
+currency = "TRY"
+groups = ["bist", "holdings"]
+
+[[universe.assets]]
+symbol = "NVDA"
+name = "Nvidia"
+class = "us_equity"
+venue = "us_equity"
+currency = "USD"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["us_equity", "us_tech"]
+
+[[universe.assets]]
+symbol = "MSFT"
+name = "Microsoft"
+class = "us_equity"
+venue = "us_equity"
+currency = "USD"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["us_equity", "us_tech"]
+
+[[universe.assets]]
+symbol = "SMH"
+name = "Semiconductor ETF (SMH)"
+class = "us_equity"
+venue = "us_equity"
+currency = "USD"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["us_equity", "us_tech"]
+
+[[universe.assets]]
+symbol = "XLE"
+name = "US energy ETF (XLE)"
+class = "us_equity"
+venue = "us_equity"
+currency = "USD"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["us_equity", "energy"]
+
+[[universe.assets]]
+symbol = "XLF"
+name = "US financials ETF (XLF)"
+class = "us_equity"
+venue = "us_equity"
+currency = "USD"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["us_equity", "us_financials"]
+
+[[universe.assets]]
+symbol = "ITA"
+name = "US defense ETF (ITA)"
+class = "us_equity"
+venue = "us_equity"
+currency = "USD"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["us_equity", "defense"]
+
+[[universe.assets]]
+symbol = "SOLTRY"
+name = "Solana"
+class = "crypto"
+venue = "crypto"
+currency = "TRY"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["crypto", "altcoins"]
+
+[[universe.assets]]
+symbol = "XRPTRY"
+name = "XRP"
+class = "crypto"
+venue = "crypto"
+currency = "TRY"
+lot_size = 0.1
+min_qty = 0.1
+groups = ["crypto", "altcoins"]
+
+[[universe.assets]]
+symbol = "AVAXTRY"
+name = "Avalanche"
+class = "crypto"
+venue = "crypto"
+currency = "TRY"
+lot_size = 0.01
+min_qty = 0.01
+groups = ["crypto", "altcoins"]
+
+[[universe.assets]]
+symbol = "FETTRY"
+name = "Fetch.ai (AI token)"
+class = "crypto"
+venue = "crypto"
+currency = "TRY"
+lot_size = 1
+min_qty = 1
+groups = ["crypto", "altcoins"]
 
 [ingest]
 max_body_chars = 4000
@@ -285,6 +459,10 @@ symbols = [
   { symbol = "ETHTRY",   url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=ETHTRY",  price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
   { symbol = "USDTRY",   url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=USDTTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
   { symbol = "XAUTRY_G", url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=PAXGTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask", scale = 0.0321507466 },
+  { symbol = "SOLTRY", url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=SOLTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
+  { symbol = "XRPTRY", url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=XRPTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
+  { symbol = "AVAXTRY", url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=AVAXTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
+  { symbol = "FETTRY", url = "https://api.btcturk.com/api/v2/ticker?pairSymbol=FETTRY", price_pointer = "/data/0/last", bid_pointer = "/data/0/bid", ask_pointer = "/data/0/ask" },
 ]
 
 # US100 = the QQQ ETF, which tracks the Nasdaq-100. Real time from Alpaca's free plan (IEX
@@ -301,6 +479,12 @@ skip_without_secrets = true
 header_envs = { "APCA-API-KEY-ID" = "ALPACA_KEY_ID", "APCA-API-SECRET-KEY" = "ALPACA_SECRET_KEY" }
 symbols = [
   { symbol = "US100", url = "https://data.alpaca.markets/v2/stocks/QQQ/snapshot?feed=iex", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" },
+  { symbol = "NVDA", url = "https://data.alpaca.markets/v2/stocks/NVDA/snapshot?feed=iex", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" },
+  { symbol = "MSFT", url = "https://data.alpaca.markets/v2/stocks/MSFT/snapshot?feed=iex", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" },
+  { symbol = "SMH", url = "https://data.alpaca.markets/v2/stocks/SMH/snapshot?feed=iex", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" },
+  { symbol = "XLE", url = "https://data.alpaca.markets/v2/stocks/XLE/snapshot?feed=iex", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" },
+  { symbol = "XLF", url = "https://data.alpaca.markets/v2/stocks/XLF/snapshot?feed=iex", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" },
+  { symbol = "ITA", url = "https://data.alpaca.markets/v2/stocks/ITA/snapshot?feed=iex", price_pointer = "/latestTrade/p", bid_pointer = "/latestQuote/bp", ask_pointer = "/latestQuote/ap", time_pointer = "/latestTrade/t" },
 ]
 
 # BIST stocks, about 15 minutes delayed, from Yahoo Finance's chart endpoint. This is an
@@ -319,6 +503,15 @@ symbols = [
   { symbol = "ASELS", url = "https://query1.finance.yahoo.com/v8/finance/chart/ASELS.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
   { symbol = "TUPRS", url = "https://query1.finance.yahoo.com/v8/finance/chart/TUPRS.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
   { symbol = "AKBNK", url = "https://query1.finance.yahoo.com/v8/finance/chart/AKBNK.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "GARAN", url = "https://query1.finance.yahoo.com/v8/finance/chart/GARAN.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "YKBNK", url = "https://query1.finance.yahoo.com/v8/finance/chart/YKBNK.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "ISCTR", url = "https://query1.finance.yahoo.com/v8/finance/chart/ISCTR.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "PGSUS", url = "https://query1.finance.yahoo.com/v8/finance/chart/PGSUS.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "EREGL", url = "https://query1.finance.yahoo.com/v8/finance/chart/EREGL.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "FROTO", url = "https://query1.finance.yahoo.com/v8/finance/chart/FROTO.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "BIMAS", url = "https://query1.finance.yahoo.com/v8/finance/chart/BIMAS.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "TCELL", url = "https://query1.finance.yahoo.com/v8/finance/chart/TCELL.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
+  { symbol = "KCHOL", url = "https://query1.finance.yahoo.com/v8/finance/chart/KCHOL.IS?interval=1m&range=1d", price_pointer = "/chart/result/0/meta/regularMarketPrice", time_pointer = "/chart/result/0/meta/regularMarketTime", time_format = "unix_seconds" },
 ]
 
 # Backup: Binance TR best bid/ask (no key). Enable if BtcTurk is down, and disable btcturk then.
@@ -461,9 +654,9 @@ max_spread_fraction = 0.05           # (ask - bid) / mid above this = unreliable
 
 # --- portfolio limits --------------------------------------------------------------------
 max_position_weight = 0.25           # |post-trade position| / equity
-max_event_fraction = 0.15            # gross exposure attributed to one event / equity
-max_daily_turnover = 0.5             # per Istanbul day, fraction of equity
-max_orders_per_hour = 20
+max_event_fraction = 0.20            # gross exposure attributed to one event / equity (moderate risk; was 0.15)
+max_daily_turnover = 0.8             # per Istanbul day, fraction of equity (moderate risk; was 0.5)
+max_orders_per_hour = 30            # more assets to trade (was 20)
 cash_reserve_fraction = 0.02         # buys never consume the last 2% of equity in cash
 cooldown_hours = 24                  # no opposite trade on a symbol within this window unless Confirmed
 
@@ -497,28 +690,37 @@ bist = 1800                          # the BIST feed is ~15 min delayed, so allo
 
 # Gross exposure per asset group / equity.
 [risk.max_group_weight]
-crypto = 0.30
+crypto = 0.35          # all crypto (was 0.30)
+altcoins = 0.15        # SOL, XRP, AVAX, FET together
 bist = 0.60
+bist_banks = 0.25      # the four Turkish banks move together
+airlines = 0.15
+us_equity = 0.50
+us_tech = 0.30         # US100, Nvidia, Microsoft, SMH move together
+energy = 0.20
+defense = 0.20
 
 # --- event-state policy ------------------------------------------------------------------
 # Caps must be ordered rumor <= developing <= confirmed (min_confidence the other way round).
+# Moderate risk (2026-12-20): rumors may now open small positions (a stricter confidence bar,
+# and credibility sizing shrinks weakly backed ones further); bigger positions once confirmed.
 [risk.state.rumor]
-min_confidence = 0.6
+min_confidence = 0.65
 max_reduce_fraction = 0.30
-allow_increase = false
-max_increase_weight = 0.0
+allow_increase = true
+max_increase_weight = 0.02
 
 [risk.state.developing]
 min_confidence = 0.5
 max_reduce_fraction = 0.60
 allow_increase = true
-max_increase_weight = 0.03
+max_increase_weight = 0.05     # was 0.03
 
 [risk.state.confirmed]
 min_confidence = 0.4
 max_reduce_fraction = 1.00
 allow_increase = true
-max_increase_weight = 0.08
+max_increase_weight = 0.12     # was 0.08
 
 # --- rotation of reduction proceeds (Developing or Confirmed bearish signals only) -------
 # Keys: technology, monetary_policy, geopolitical, political, regulatory, corporate, macro, other.

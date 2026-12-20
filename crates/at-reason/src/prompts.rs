@@ -237,15 +237,26 @@ fn dir_name(d: Direction) -> &'static str {
 
 /// User message of the triage stage: the allowed seed nodes followed by the untrusted event text.
 pub fn triage_user(update: &EventUpdate, graph: &ExposureGraph, max_chars: usize) -> String {
-    let mut s = String::from("Task: triage the event below.\n\n<allowed_seed_nodes>\n");
-    for n in graph.seed_nodes() {
-        let desc = clean_line(&n.description, 400);
-        s.push_str(&format!(
-            "- {}: {}. {}\n",
-            n.id,
-            clean_line(&n.label, 100),
-            desc
-        ));
+    let mut s = String::from(
+        "Task: triage the event below. The allowed seed nodes are grouped by section: look first in \
+         the section the event is about, then in the shared core (rates, inflation, currency, risk \
+         appetite) for knock-on effects.\n\n<allowed_seed_nodes>\n",
+    );
+    for category in graph.categories() {
+        let mut header = false;
+        for n in graph.seed_nodes().filter(|n| &n.category == category) {
+            if !header {
+                s.push_str(&format!("## {}\n", clean_line(category, 80)));
+                header = true;
+            }
+            let desc = clean_line(&n.description, 400);
+            s.push_str(&format!(
+                "- {}: {}. {}\n",
+                n.id,
+                clean_line(&n.label, 100),
+                desc
+            ));
+        }
     }
     s.push_str("</allowed_seed_nodes>\n\n");
     s.push_str(&event_header(update));

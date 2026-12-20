@@ -16,8 +16,8 @@ use chrono::Duration;
 use serde_json::{json, Value};
 
 fn graph() -> ExposureGraph {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config/graph.toml");
-    ExposureGraph::from_toml_str(&std::fs::read_to_string(p).unwrap(), &sample_universe()).unwrap()
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config/graph");
+    ExposureGraph::load(&p, &sample_universe()).unwrap()
 }
 
 struct World {

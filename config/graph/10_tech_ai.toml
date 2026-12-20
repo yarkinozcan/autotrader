@@ -1,0 +1,272 @@
+# Technology & AI: AI models, compute and chips, data centres, big tech and the technology regulation around them.
+# Semantics: a node 'up' means the quantity in its description rises. Edge sign +1 = target moves the same
+# way, -1 = opposite. Weights (0.2-0.8) are priors, not estimates; notes saying 'Uncertain' are contested.
+# Links may point to nodes in other files of this folder.
+
+category = "Technology & AI"
+
+[[nodes]]
+id = "quantum_computing_progress"
+kind = "technology"
+label = "Quantum computing progress"
+description = "Credible progress in fault-tolerant quantum computing (logical qubits, error correction, lower resource estimates for Shor). Up = faster progress / lower qubit requirements."
+
+[[nodes]]
+id = "ai_model_breakthrough"
+kind = "technology"
+label = "AI capability breakthrough"
+description = "Major AI model or capability announcement that raises expected compute spending. Up = bigger breakthrough."
+
+[[nodes]]
+id = "ai_compute_demand"
+kind = "technology"
+label = "AI compute demand"
+description = "Demand for AI training/inference hardware and data-center capacity. Up = rises."
+
+[[nodes]]
+id = "datacenter_power_demand"
+kind = "technology"
+label = "Data-center power demand"
+description = "Electricity demand from data centers and AI clusters. Up = rises."
+
+[[nodes]]
+id = "ai_chip_export_controls"
+kind = "sector"
+label = "AI chip export controls"
+description = "Restrictions on export of AI accelerators / semiconductors. Up = tighter."
+
+[[nodes]]
+id = "datacenter_regulation"
+kind = "sector"
+label = "Data-center regulation"
+description = "Moratoria, power/water permit limits or other rules restricting data-center build-out. Up = tighter."
+
+[[nodes]]
+id = "asset_us100"
+kind = "asset"
+label = "US100 Nasdaq-100 future"
+symbol = "US100"
+
+[[edges]]
+from = "ai_model_breakthrough"
+to = "ai_compute_demand"
+sign = 1
+weight = 0.5
+note = "Capability jumps raise expected compute spend. Uncertain: efficiency gains can also reduce demand."
+
+[[edges]]
+from = "ai_chip_export_controls"
+to = "ai_compute_demand"
+sign = -1
+weight = 0.5
+note = "Export controls restrict accelerator supply and addressable market."
+
+[[edges]]
+from = "ai_compute_demand"
+to = "asset_us100"
+sign = 1
+weight = 0.5
+note = "Index is heavy in AI hardware and cloud names."
+
+[[edges]]
+from = "ai_compute_demand"
+to = "datacenter_power_demand"
+sign = 1
+weight = 0.8
+note = "Compute build-out is power-limited; demand tracks capacity."
+
+[[edges]]
+from = "datacenter_regulation"
+to = "datacenter_power_demand"
+sign = -1
+weight = 0.6
+note = "Permit and power limits cap build-out."
+
+[[edges]]
+from = "datacenter_regulation"
+to = "ai_compute_demand"
+sign = -1
+weight = 0.3
+note = "Restrictions slow capacity growth. Uncertain: capacity moves to other jurisdictions."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_us100"
+sign = -1
+weight = 0.5
+note = "Long-duration growth equities are sensitive to real yields."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_us100"
+sign = 1
+weight = 0.7
+note = "High beta to risk sentiment."
+
+# ---- Added 2026-12-20: chips, cloud spending and AI names --------------------------------
+
+[[nodes]]
+id = "hyperscaler_capex"
+kind = "sector"
+label = "Cloud giants' AI spending"
+description = "Capital spending plans of the large cloud companies (Microsoft, Alphabet, Amazon, Meta, Oracle) on AI data centres. Up = higher spending plans."
+
+[[nodes]]
+id = "semiconductor_cycle"
+kind = "sector"
+label = "Semiconductor cycle"
+description = "Global chip demand, pricing and inventories (logic, memory, equipment). Up = stronger cycle."
+
+[[nodes]]
+id = "asset_nvda"
+kind = "asset"
+label = "Nvidia"
+description = "Nvidia shares (USD). Leading AI accelerator maker."
+symbol = "NVDA"
+
+[[nodes]]
+id = "asset_msft"
+kind = "asset"
+label = "Microsoft"
+description = "Microsoft shares (USD). Cloud (Azure) and AI software."
+symbol = "MSFT"
+
+[[nodes]]
+id = "asset_smh"
+kind = "asset"
+label = "Semiconductor ETF"
+description = "VanEck Semiconductor ETF, SMH (USD): the largest chip makers and equipment firms."
+symbol = "SMH"
+
+[[edges]]
+from = "hyperscaler_capex"
+to = "ai_compute_demand"
+sign = 1
+weight = 0.65
+note = "Cloud capex is the main buyer of AI accelerators and data-centre capacity."
+
+[[edges]]
+from = "ai_compute_demand"
+to = "semiconductor_cycle"
+sign = 1
+weight = 0.5
+note = "AI demand is the strongest driver of the current chip cycle."
+
+[[edges]]
+from = "us_tariffs_trade_war"
+to = "semiconductor_cycle"
+sign = -1
+weight = 0.35
+note = "Tariffs and retaliation disrupt global chip supply chains and China sales."
+
+[[edges]]
+from = "global_recession_risk"
+to = "semiconductor_cycle"
+sign = -1
+weight = 0.45
+note = "Chips are cyclical: consumer electronics and industrial demand fall in downturns."
+
+[[edges]]
+from = "ai_compute_demand"
+to = "asset_nvda"
+sign = 1
+weight = 0.75
+note = "Nvidia's revenue is dominated by AI data-centre GPUs."
+
+[[edges]]
+from = "ai_chip_export_controls"
+to = "asset_nvda"
+sign = -1
+weight = 0.5
+note = "Export limits cut Nvidia's China sales."
+
+[[edges]]
+from = "semiconductor_cycle"
+to = "asset_nvda"
+sign = 1
+weight = 0.35
+note = "Broad chip sentiment moves the sector leader too."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_nvda"
+sign = -1
+weight = 0.35
+note = "High-valuation growth stock: sensitive to real yields."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_nvda"
+sign = 1
+weight = 0.6
+note = "High-beta momentum stock."
+
+[[edges]]
+from = "ai_model_breakthrough"
+to = "asset_msft"
+sign = 1
+weight = 0.35
+note = "Microsoft sells AI through Azure and Copilot. Uncertain: a rival's breakthrough can hurt it."
+
+[[edges]]
+from = "hyperscaler_capex"
+to = "asset_msft"
+sign = 1
+weight = 0.15
+note = "Higher AI capex signals expected demand, but costs margins. Uncertain: markets have punished capex surprises."
+
+[[edges]]
+from = "datacenter_regulation"
+to = "asset_msft"
+sign = -1
+weight = 0.25
+note = "Rules on data centres raise cloud costs."
+
+[[edges]]
+from = "us_real_yields"
+to = "asset_msft"
+sign = -1
+weight = 0.3
+note = "Large-cap growth stock: moderately rate-sensitive."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_msft"
+sign = 1
+weight = 0.4
+note = "Lower beta than the chip makers."
+
+[[edges]]
+from = "semiconductor_cycle"
+to = "asset_smh"
+sign = 1
+weight = 0.7
+note = "The ETF is the chip cycle."
+
+[[edges]]
+from = "ai_compute_demand"
+to = "asset_smh"
+sign = 1
+weight = 0.55
+note = "Heavy weight in AI chip and equipment names."
+
+[[edges]]
+from = "ai_chip_export_controls"
+to = "asset_smh"
+sign = -1
+weight = 0.4
+note = "Export limits hit China revenue across the sector."
+
+[[edges]]
+from = "us_tariffs_trade_war"
+to = "asset_smh"
+sign = -1
+weight = 0.35
+note = "Direct tariff and supply-chain exposure."
+
+[[edges]]
+from = "global_risk_appetite"
+to = "asset_smh"
+sign = 1
+weight = 0.6
+note = "High beta to risk sentiment."
