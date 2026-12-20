@@ -294,6 +294,52 @@ lot_size = 1
 min_qty = 1
 groups = ["crypto", "altcoins"]
 
+
+# ------------------------------------------------------------------------------------------
+# Learning from history: daily prices, past episodes (config/knowledge/episodes.toml) and
+# patterns (config/knowledge/patterns.toml). History comes from Yahoo Finance's free chart
+# endpoint (unofficial), cached in data/live/history and refreshed daily. Names match universe
+# symbols so episode outcomes line up with what the app trades.
+[knowledge]
+enabled = true
+episodes = "config/knowledge/episodes.toml"
+patterns = "config/knowledge/patterns.toml"
+refresh_hours = 24
+series = [
+  { name = "USDTRY", yahoo = "TRY=X" },
+  { name = "XU100", yahoo = "XU100.IS" },
+  { name = "XAUUSD", yahoo = "GC=F" },
+  { name = "XAUTRY_G", product_of = ["XAUUSD", "USDTRY"], scale = 0.0321507466 },
+  { name = "BTCUSD", yahoo = "BTC-USD" },
+  { name = "BTCTRY", product_of = ["BTCUSD", "USDTRY"] },
+  { name = "ETHUSD", yahoo = "ETH-USD" },
+  { name = "ETHTRY", product_of = ["ETHUSD", "USDTRY"] },
+  { name = "SOLUSD", yahoo = "SOL-USD" },
+  { name = "SOLTRY", product_of = ["SOLUSD", "USDTRY"] },
+  { name = "XRPUSD", yahoo = "XRP-USD" },
+  { name = "XRPTRY", product_of = ["XRPUSD", "USDTRY"] },
+  { name = "AKBNK", yahoo = "AKBNK.IS" },
+  { name = "GARAN", yahoo = "GARAN.IS" },
+  { name = "YKBNK", yahoo = "YKBNK.IS" },
+  { name = "ISCTR", yahoo = "ISCTR.IS" },
+  { name = "THYAO", yahoo = "THYAO.IS" },
+  { name = "PGSUS", yahoo = "PGSUS.IS" },
+  { name = "ASELS", yahoo = "ASELS.IS" },
+  { name = "TUPRS", yahoo = "TUPRS.IS" },
+  { name = "EREGL", yahoo = "EREGL.IS" },
+  { name = "FROTO", yahoo = "FROTO.IS" },
+  { name = "BIMAS", yahoo = "BIMAS.IS" },
+  { name = "TCELL", yahoo = "TCELL.IS" },
+  { name = "KCHOL", yahoo = "KCHOL.IS" },
+  { name = "US100", yahoo = "QQQ" },
+  { name = "NVDA", yahoo = "NVDA" },
+  { name = "MSFT", yahoo = "MSFT" },
+  { name = "SMH", yahoo = "SMH" },
+  { name = "XLE", yahoo = "XLE" },
+  { name = "XLF", yahoo = "XLF" },
+  { name = "ITA", yahoo = "ITA" },
+]
+
 [ingest]
 max_body_chars = 4000
 seen_capacity = 10000

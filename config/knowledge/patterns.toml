@@ -1,0 +1,65 @@
+# Patterns: beliefs about how Turkish markets react, each tested against history.
+#
+# For every episode carrying one of `tags_any`, the app measures each `expect`ed move beyond
+# normal drift (the move minus that asset's typical move over the year before). A test "held"
+# if the move went the expected way by at least `min_move`. Reliability = recency-weighted share
+# of tests that held (episodes 4 years older count half), starting from a neutral 50/50 prior.
+#
+# `edges` are rules the pattern adds to the news-to-asset map. Their weight is scaled by the
+# evidence: full at 85%+ reliability, zero at 50% (no better than a coin flip, so the rule is
+# off). Re-checked at every start. See the results with show-patterns.bat.
+
+[[patterns]]
+id = "election_easing_weakens_lira"
+title = "Around elections, policy loosens and the lira weakens"
+description = "The belief: before elections the government pushes for lower rates and cheap credit, and the lira weakens around the vote. Tested on the lira's move in the month after each national or local vote."
+tags_any = ["election"]
+expect = [{ symbol = "USDTRY", direction = "up", horizon_days = 30 }]
+min_move = 0.02
+edges = [
+  { from = "tr_election_cycle", to = "policy_rate_tr", sign = -1, weight = 0.45, note = "Pressure for lower rates and cheap credit before a vote. Regime-dependent: did not hold under orthodox policy." },
+]
+
+[[patterns]]
+id = "rate_cut_weakens_lira"
+title = "Rate cuts weaken the lira and lift gold in lira"
+description = "Tested on the lira and on gram gold in the week and month after each cut."
+tags_any = ["rate_cut"]
+expect = [
+  { symbol = "USDTRY", direction = "up", horizon_days = 7 },
+  { symbol = "USDTRY", direction = "up", horizon_days = 30 },
+  { symbol = "XAUTRY_G", direction = "up", horizon_days = 30 },
+]
+min_move = 0.02
+
+[[patterns]]
+id = "rate_hike_steadies_lira"
+title = "Big rate hikes steady the lira"
+description = "Tested on the lira's move in the month after each hike (down = the lira did better than its usual drift)."
+tags_any = ["rate_hike"]
+expect = [{ symbol = "USDTRY", direction = "down", horizon_days = 30 }]
+min_move = 0.01
+
+[[patterns]]
+id = "governor_dismissal_hits_lira_and_banks"
+title = "Dismissing the central bank governor hits the lira, BIST and banks"
+description = "Tested in the week after each dismissal."
+tags_any = ["governor_dismissed"]
+expect = [
+  { symbol = "USDTRY", direction = "up", horizon_days = 7 },
+  { symbol = "XU100", direction = "down", horizon_days = 7 },
+  { symbol = "AKBNK", direction = "down", horizon_days = 7 },
+]
+min_move = 0.02
+
+[[patterns]]
+id = "political_shock_hits_lira_and_bist"
+title = "Political shocks hit the lira and BIST, and lift gold in lira"
+description = "Tested in the week after each shock."
+tags_any = ["political_shock"]
+expect = [
+  { symbol = "USDTRY", direction = "up", horizon_days = 7 },
+  { symbol = "XU100", direction = "down", horizon_days = 7 },
+  { symbol = "XAUTRY_G", direction = "up", horizon_days = 7 },
+]
+min_move = 0.02

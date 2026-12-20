@@ -1,0 +1,236 @@
+# Past Turkish market episodes: the app's episode memory.
+#
+# Each episode is a day the news broke (weekend news: the Saturday; its "before" price is
+# Friday's close), the map points it moved (used to match new stories to it), and tags (used to
+# test patterns in patterns.toml). What actually happened to each asset afterwards is NOT
+# written here: the app measures it from daily price history, beyond each asset's normal drift.
+#
+# Dates were checked against news reports and central bank announcements on 2026-12-20.
+# Add episodes as they happen; keep them factual and neutral.
+
+# ------------------------------------------------------------------ elections (tag: election)
+
+[[episodes]]
+id = "election_2015_06"
+date = "2015-06-07"
+title = "General election (no single-party majority)"
+tags = ["election"]
+seeds = [{ node = "tr_election_cycle", direction = "up" }, { node = "turkey_political_risk", direction = "up" }]
+
+[[episodes]]
+id = "election_2015_11"
+date = "2015-11-01"
+title = "Snap general election"
+tags = ["election"]
+seeds = [{ node = "tr_election_cycle", direction = "up" }]
+
+[[episodes]]
+id = "referendum_2017_04"
+date = "2017-04-16"
+title = "Constitutional referendum (presidential system)"
+tags = ["election"]
+seeds = [{ node = "tr_election_cycle", direction = "up" }]
+
+[[episodes]]
+id = "election_2018_06"
+date = "2018-06-24"
+title = "Snap presidential and parliamentary elections"
+tags = ["election"]
+seeds = [{ node = "tr_election_cycle", direction = "up" }]
+
+[[episodes]]
+id = "local_election_2019_03"
+date = "2019-03-31"
+title = "Local elections"
+tags = ["election"]
+seeds = [{ node = "tr_election_cycle", direction = "up" }]
+
+[[episodes]]
+id = "istanbul_rerun_2019_06"
+date = "2019-06-23"
+title = "Istanbul mayoral election re-run"
+tags = ["election"]
+seeds = [{ node = "tr_election_cycle", direction = "up" }]
+
+[[episodes]]
+id = "election_2023_05"
+date = "2023-05-14"
+title = "Presidential and parliamentary elections (run-off on May 28)"
+tags = ["election"]
+seeds = [{ node = "tr_election_cycle", direction = "up" }]
+source = "https://mei.edu/publications/weight-past-mistakes-and-post-election-push-economic-normalization"
+note = "Before the vote the central bank spent reserves to hold the lira steady; the lira fell after it."
+
+[[episodes]]
+id = "local_election_2024_03"
+date = "2024-03-31"
+title = "Local elections"
+tags = ["election"]
+seeds = [{ node = "tr_election_cycle", direction = "up" }]
+
+# ------------------------------------------------------------------ rate cuts (tag: rate_cut)
+
+[[episodes]]
+id = "cut_2019_07"
+date = "2019-07-25"
+title = "Rate cut of 425 bp to 19.75% (first decision after the governor's dismissal)"
+tags = ["rate_cut"]
+seeds = [{ node = "policy_rate_tr", direction = "down" }]
+
+[[episodes]]
+id = "cut_2021_09"
+date = "2021-09-23"
+title = "Surprise rate cut of 100 bp to 18% with inflation near 19%"
+tags = ["rate_cut", "unorthodox_cut"]
+seeds = [{ node = "policy_rate_tr", direction = "down" }]
+source = "https://www.bnnbloomberg.ca/turkey-delivers-unexpected-rate-cut-after-erdogan-pressure-1.1656292"
+
+[[episodes]]
+id = "cut_2021_10"
+date = "2021-10-21"
+title = "Rate cut of 200 bp to 16%"
+tags = ["rate_cut", "unorthodox_cut"]
+seeds = [{ node = "policy_rate_tr", direction = "down" }]
+source = "https://www.cnbc.com/2021/10/21/turkish-central-bank-shocks-again-by-slashing-rates-200-points-to-16percent.html"
+
+[[episodes]]
+id = "cut_2021_11"
+date = "2021-11-18"
+title = "Rate cut of 100 bp to 15% (lira crisis follows)"
+tags = ["rate_cut", "unorthodox_cut"]
+seeds = [{ node = "policy_rate_tr", direction = "down" }]
+source = "https://www.aljazeera.com/economy/2021/12/1/turkey-lira-crashing-will-currency-crisis-worsen"
+
+[[episodes]]
+id = "cut_2021_12"
+date = "2021-12-16"
+title = "Rate cut of 100 bp to 14%"
+tags = ["rate_cut", "unorthodox_cut"]
+seeds = [{ node = "policy_rate_tr", direction = "down" }]
+source = "https://bianet.org/english/economy/254996-only-one-country-s-central-bank-cuts-policy-rate-in-december-turkey"
+
+[[episodes]]
+id = "cut_2024_12"
+date = "2024-12-26"
+title = "First cut of a new easing cycle, 50% to 47.5% (inflation falling)"
+tags = ["rate_cut"]
+seeds = [{ node = "policy_rate_tr", direction = "down" }]
+
+# ------------------------------------------------------------------ rate hikes (tag: rate_hike)
+
+[[episodes]]
+id = "hike_2018_05"
+date = "2018-05-23"
+title = "Emergency rate hike to 16.5% during a lira sell-off"
+tags = ["rate_hike"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }]
+
+[[episodes]]
+id = "hike_2018_09"
+date = "2018-09-13"
+title = "Rate hike of 625 bp to 24% after the August lira crash"
+tags = ["rate_hike"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }]
+
+[[episodes]]
+id = "hike_2020_09"
+date = "2020-09-24"
+title = "Surprise rate hike to 10.25%"
+tags = ["rate_hike"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }]
+source = "https://www.spglobal.com/market-intelligence/en/news-insights/articles/2021/3/turkish-bank-shares-lira-dive-amid-fallout-from-central-bank-governor-sacking-63291535"
+
+[[episodes]]
+id = "hike_2020_11"
+date = "2020-11-19"
+title = "Rate hike of 475 bp to 15% under a new governor"
+tags = ["rate_hike"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }]
+source = "https://www.spglobal.com/market-intelligence/en/news-insights/articles/2021/3/turkish-bank-shares-lira-dive-amid-fallout-from-central-bank-governor-sacking-63291535"
+
+[[episodes]]
+id = "hike_2021_03"
+date = "2021-03-18"
+title = "Rate hike of 200 bp to 19% (the governor was dismissed two days later)"
+tags = ["rate_hike"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }]
+source = "https://www.centralbanking.com/node/7813806"
+
+[[episodes]]
+id = "hike_2023_06"
+date = "2023-06-22"
+title = "Policy U-turn: rate hike of 650 bp to 15% after the elections"
+tags = ["rate_hike"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }]
+source = "https://www.aljazeera.com/economy/2023/6/23/turkey-economy-new-policies-erdogan"
+
+[[episodes]]
+id = "hike_2024_03"
+date = "2024-03-21"
+title = "Surprise rate hike to 50%"
+tags = ["rate_hike"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }]
+source = "https://theconversation.com/turkeys-economy-is-paying-the-price-for-years-of-policy-mistakes-226688"
+
+[[episodes]]
+id = "hike_2025_04"
+date = "2025-04-17"
+title = "Surprise rate hike of 350 bp to 46%, ending a four-month easing cycle"
+tags = ["rate_hike"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }]
+source = "https://finance.yahoo.com/news/turkish-cenbank-surprises-rate-hike-115015498.html"
+
+# ------------------------------------------------------------------ shocks and interventions
+
+[[episodes]]
+id = "coup_attempt_2016_07"
+date = "2016-07-16"
+title = "Failed coup attempt (night of July 15)"
+tags = ["political_shock"]
+seeds = [{ node = "turkey_political_risk", direction = "up" }]
+
+[[episodes]]
+id = "lira_crash_2018_08"
+date = "2018-08-10"
+title = "Lira crash amid a dispute with the US (sanctions, doubled tariffs)"
+tags = ["lira_crisis", "political_shock"]
+seeds = [{ node = "try_depreciation_pressure", direction = "up" }, { node = "us_tariffs_trade_war", direction = "up" }]
+
+[[episodes]]
+id = "governor_dismissed_2019_07"
+date = "2019-07-06"
+title = "Central bank governor Murat Çetinkaya dismissed by decree"
+tags = ["governor_dismissed", "political_shock"]
+seeds = [{ node = "turkey_political_risk", direction = "up" }, { node = "policy_rate_tr", direction = "down" }]
+source = "https://cyprus-mail.com/2021/10/08/revolving-door-turkeys-last-four-central-bank-chiefs"
+
+[[episodes]]
+id = "governor_replaced_2020_11"
+date = "2020-11-07"
+title = "Governor Murat Uysal replaced by Naci Ağbal (seen as a turn to orthodox policy)"
+tags = ["orthodox_turn"]
+seeds = [{ node = "policy_rate_tr", direction = "up" }, { node = "turkey_political_risk", direction = "down" }]
+source = "https://www.aljazeera.com/economy/2020/11/7/turkeys-erdogan-replaces-central-bank-governor-as-lira-plummets"
+
+[[episodes]]
+id = "governor_dismissed_2021_03"
+date = "2021-03-20"
+title = "Governor Naci Ağbal dismissed a day after a rate hike"
+tags = ["governor_dismissed", "political_shock"]
+seeds = [{ node = "turkey_political_risk", direction = "up" }, { node = "policy_rate_tr", direction = "down" }]
+source = "https://www.centralbanking.com/node/7813806"
+
+[[episodes]]
+id = "fx_protected_deposits_2021_12"
+date = "2021-12-20"
+title = "FX-protected lira deposit scheme (KKM) announced; the lira rebounded sharply"
+tags = ["lira_support"]
+seeds = [{ node = "try_depreciation_pressure", direction = "down" }]
+
+[[episodes]]
+id = "imamoglu_detained_2025_03"
+date = "2025-03-19"
+title = "Istanbul mayor detained; lira hit a record low, emergency central bank steps"
+tags = ["political_shock"]
+seeds = [{ node = "turkey_political_risk", direction = "up" }]
+source = "https://english.aawsat.com/business/5125148-t%C3%BCrkiye-spends-12-billion-defending-lira-after-erdogan-rival%E2%80%99s-arrest?page=4"

@@ -316,6 +316,63 @@ impl ExposureGraph {
         })
     }
 
+    /// Load the map and add `extra` edges (pattern rules). An extra edge is skipped when either
+    /// end is not on the map (for example an asset this config does not trade) or the map already
+    /// has that link. Returns the map and the edges actually added.
+    pub fn load_with_edges(
+        path: &std::path::Path,
+        universe: &AssetUniverse,
+        extra: &[Edge],
+    ) -> anyhow::Result<(Self, Vec<Edge>)> {
+        let base = Self::load(path, universe)?;
+        if extra.is_empty() {
+            return Ok((base, Vec::new()));
+        }
+        let mut added: Vec<Edge> = Vec::new();
+        for e in extra {
+            let ends_known = base.nodes.contains_key(&e.from) && base.nodes.contains_key(&e.to);
+            let duplicate = base
+                .out
+                .get(&e.from)
+                .is_some_and(|v| v.iter().any(|x| x.to == e.to))
+                || added.iter().any(|x| x.from == e.from && x.to == e.to);
+            if ends_known && !duplicate {
+                added.push(e.clone());
+            }
+        }
+        if added.is_empty() {
+            return Ok((base, added));
+        }
+        let mut out = base;
+        for e in &added {
+            // Validate as the loader would.
+            anyhow::ensure!(
+                e.sign == 1 || e.sign == -1,
+                "pattern edge {} -> {}: sign must be 1 or -1",
+                e.from,
+                e.to
+            );
+            anyhow::ensure!(
+                e.weight.is_finite() && e.weight > 0.0 && e.weight <= 1.0,
+                "pattern edge {} -> {}: weight outside (0, 1]",
+                e.from,
+                e.to
+            );
+            anyhow::ensure!(
+                out.nodes
+                    .get(&e.from)
+                    .is_some_and(|n| n.kind != NodeKind::Asset)
+                    && e.from != e.to,
+                "pattern edge {} -> {}: must start at a non-asset node",
+                e.from,
+                e.to
+            );
+            out.out.entry(e.from.clone()).or_default().push(e.clone());
+            out.edge_count += 1;
+        }
+        Ok((out, added))
+    }
+
     /// Map sections in load order.
     pub fn categories(&self) -> &[String] {
         &self.categories

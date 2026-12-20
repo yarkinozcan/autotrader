@@ -23,6 +23,7 @@ use crate::config::AppConfig;
 pub struct System {
     pub pipeline: Arc<Pipeline>,
     pub verifier: Arc<VerificationEngine>,
+    pub reasoner: Arc<ReasoningEngine>,
     pub executor: Arc<ExecutionEngine>,
     pub paper_broker: Arc<PaperBroker>,
     pub risk: Arc<RiskEngine>,
@@ -90,7 +91,7 @@ pub fn build(
         VerificationEngine::new(cfg.verify.clone(), clock.clone()).context("building verifier")?,
     );
 
-    let graph = cfg.load_graph(&universe)?;
+    let (graph, knowledge) = cfg.load_graph_and_knowledge(&universe, clock.now().date_naive())?;
     let llm =
         build_llm(&cfg.reasoning.llm, llm_http(cfg, &http)?).context("building LLM client")?;
     let reasoner = Arc::new(ReasoningEngine::new(
@@ -101,6 +102,9 @@ pub fn build(
         md_dyn.clone(),
         clock.clone(),
     ));
+    if let Some(k) = knowledge {
+        reasoner.set_memory(k.memory);
+    }
 
     let risk = Arc::new(
         RiskEngine::new(
@@ -139,7 +143,7 @@ pub fn build(
     let exec_dyn: Arc<dyn Executor> = executor.clone();
     let parts = PipelineParts {
         verifier: verifier.clone(),
-        reasoner,
+        reasoner: reasoner.clone(),
         risk: risk_gate,
         executor: exec_dyn,
         sources,
@@ -172,6 +176,7 @@ pub fn build(
     Ok(System {
         pipeline,
         verifier,
+        reasoner,
         executor,
         paper_broker,
         risk,

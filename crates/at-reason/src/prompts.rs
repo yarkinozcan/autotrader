@@ -122,7 +122,10 @@ pub fn specialist_system(s: Specialist) -> String {
          [0,1], the expected absolute price move as a fraction (0..0.5) and the horizon. Units matter: write a 5% \
          move as 0.05 and 70% confidence as 0.7, never 5 or 70. If you do not agree, still give your best small \
          estimate of the move (for example 0.01), not 0. Be sceptical of rumors \
-         and of effects that are small relative to normal volatility. Only assess listed candidates. {SAFETY}",
+         and of effects that are small relative to normal volatility. If a <past_episodes> block is given, use it as \
+         evidence: when similar past episodes moved an asset clearly the predicted way, you may be more confident; \
+         when they did not, be less confident. It is history, not a forecast, so do not copy its numbers. Only \
+         assess listed candidates. {SAFETY}",
         s.name(),
         s.focus()
     )
@@ -133,8 +136,9 @@ pub fn devil_system() -> String {
     format!(
         "You are the devil's advocate of an investment council. Argue the strongest case that the proposed trades \
          are wrong: the event is false or already priced in, the transmission is weaker than assumed, or effects \
-         offset. Then give a penalty in [0,0.5] per candidate asset (0 = no objection, 0.5 = fatal objection). \
-         Only penalise listed candidates. {SAFETY}"
+         offset. If a <past_episodes> block shows that similar episodes did not move an asset the predicted way, \
+         say so and penalise accordingly. Then give a penalty in [0,0.5] per candidate asset (0 = no objection, \
+         0.5 = fatal objection). Only penalise listed candidates. {SAFETY}"
     )
 }
 
@@ -288,6 +292,7 @@ pub fn specialist_user(
     update: &EventUpdate,
     triage: &TriageResult,
     cands: &[Propagation],
+    context: &str,
     max_chars: usize,
 ) -> String {
     let mut s = String::from("Task: assess each candidate asset for the event below.\n\n");
@@ -299,6 +304,10 @@ pub fn specialist_user(
     ));
     s.push_str(&candidates_block(cands));
     s.push('\n');
+    if !context.is_empty() {
+        s.push_str(context);
+        s.push('\n');
+    }
     s.push_str(&untrusted_with_summary(update, &triage.summary, max_chars));
     s.push('\n');
     s
@@ -320,6 +329,7 @@ pub fn devil_user(
     triage: &TriageResult,
     cands: &[Propagation],
     assessments: &[Assessment],
+    context: &str,
     max_chars: usize,
 ) -> String {
     let mut s = String::from("Task: challenge the proposed trades below.\n\n");
@@ -334,6 +344,10 @@ pub fn devil_user(
         ));
     }
     s.push_str("</specialist_view>\n\n");
+    if !context.is_empty() {
+        s.push_str(context);
+        s.push('\n');
+    }
     let notes: String = assessments
         .iter()
         .map(|a| format!("{}: {}", a.symbol, a.rationale))
@@ -571,6 +585,7 @@ mod tests {
                 seeds: vec![],
             },
             &[],
+            "",
             4000,
         );
         assert_eq!(header_value(&user, "event_state").as_deref(), Some("rumor"));

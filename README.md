@@ -156,3 +156,18 @@ appetite, geopolitics), `10_tech_ai`, `20_energy`, `30_banks`, `40_defense_indus
 `50_crypto`, `60_gold`. Links may cross files, so an oil shock still reaches airlines and banks
 through the core. The triage step sees the allowed seed points grouped by section. Assets on the
 map that a config does not trade are left out (logged at start-up), so one map serves every config.
+
+## Learning from history (`[knowledge]`, `config/knowledge/`)
+
+* **Episodes** (`episodes.toml`): past Turkish market events (elections, rate cuts and hikes,
+  governor dismissals, political shocks) with the map points they moved. The app measures what
+  each asset did afterwards from daily price history (Yahoo, cached in `<data_dir>/history`).
+* **Patterns** (`patterns.toml`): beliefs such as "rate cuts weaken the lira", each tested on its
+  episodes. Moves are measured beyond normal drift (minus the asset's typical move over the year
+  before), so the lira's steady depreciation does not count as evidence.
+* **Rules on the map**: a pattern can add links (e.g. election -> lower policy rate). Their
+  weight follows the evidence: zero at 50% reliability (coin flip), full at 85%+, recent episodes
+  counting more. Rechecked at each start; results in `<data_dir>/patterns-report.txt` or
+  `show-patterns.bat`.
+* **Episode memory for the AI**: when a story moves the same map points as past episodes, the
+  specialist and devil's advocate see those episodes and what really followed.

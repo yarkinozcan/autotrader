@@ -375,3 +375,17 @@ to = "global_risk_appetite"
 sign = -1
 weight = 0.5
 note = "Risk-off."
+
+# ---- Added 2026-12-20: election cycle (patterns in config/knowledge/ add evidence-weighted rules) --
+[[nodes]]
+id = "tr_election_cycle"
+kind = "region"
+label = "Turkish election cycle"
+description = "A Turkish national or local election, referendum or snap-election call approaching or being held. Up = election nearer or more contested."
+
+[[edges]]
+from = "tr_election_cycle"
+to = "turkey_political_risk"
+sign = 1
+weight = 0.3
+note = "Elections add policy and political uncertainty. Uncertain: a decisive result can lower it."

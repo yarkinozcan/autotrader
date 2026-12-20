@@ -52,6 +52,11 @@ enum Command {
         #[arg(short, long, default_value = "config/autotrader.toml")]
         config: PathBuf,
     },
+    /// Show how each pattern held up against price history (and whether its rule is on).
+    Patterns {
+        #[arg(short, long, default_value = "config/autotrader.toml")]
+        config: PathBuf,
+    },
     /// Show every news source's starting weight and what it has learned so far.
     Sources {
         #[arg(short, long, default_value = "config/autotrader.toml")]
@@ -115,6 +120,21 @@ async fn main() -> anyhow::Result<()> {
         } => run_replay(&config, journal, report).await,
         Command::TestLlm { config } => test_llm(&config).await,
         Command::Sources { config } => sources(&config),
+        Command::Patterns { config } => {
+            let cfg = AppConfig::load(&config)?;
+            anyhow::ensure!(
+                cfg.knowledge.enabled,
+                "[knowledge] is not enabled in {}",
+                config.display()
+            );
+            let k = at_app::knowledge::build_knowledge(
+                &cfg.knowledge,
+                &cfg.platform.data_dir,
+                chrono::Utc::now().date_naive(),
+            )?;
+            at_app::knowledge::print_report(&k);
+            Ok(())
+        }
         Command::TelegramLogin { config } => telegram_login(&config).await,
         Command::TelegramLogout { config } => telegram_logout(&config).await,
         Command::Trace { journal, id } => {
@@ -185,7 +205,38 @@ fn check_config(path: &Path) -> anyhow::Result<()> {
 async fn run(path: &Path) -> anyhow::Result<()> {
     let cfg = AppConfig::load(path)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let system = build(&cfg, clock, default_http()?, None)?;
+    let http = default_http()?;
+    // Price history for the pattern checks and episode memory (cached; refreshed when stale).
+    if cfg.knowledge.enabled {
+        let dir = at_app::knowledge::history_dir(&cfg.platform.data_dir);
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(180),
+            at_app::knowledge::refresh_history(&cfg.knowledge, &http, &dir),
+        )
+        .await
+        {
+            Ok(n) => tracing::info!(updated = n, "price history ready"),
+            Err(_) => tracing::warn!("price history refresh took too long; using the cached copy"),
+        }
+    }
+    let system = build(&cfg, clock, http.clone(), None)?;
+    if cfg.knowledge.enabled {
+        match at_app::knowledge::build_knowledge(
+            &cfg.knowledge,
+            &cfg.platform.data_dir,
+            chrono::Utc::now().date_naive(),
+        ) {
+            Ok(k) => {
+                let path = cfg.platform.data_dir.join("patterns-report.txt");
+                let _ = std::fs::write(&path, at_app::knowledge::format_report(&k));
+                let on = k.reports.iter().filter(|r| r.weight_scale > 0.0).count();
+                tracing::info!(patterns = k.reports.len(), rules_on = on, episodes = k.memory.episodes.len(), report = %path.display(), "learned from history");
+            }
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "could not check patterns against history")
+            }
+        }
+    }
     tracing::info!(journal = %system.journal_path.display(), "starting paper trading");
     match at_app::restore_portfolio(&system).await {
         Ok(Some(s)) => tracing::info!(
@@ -258,6 +309,40 @@ async fn run(path: &Path) -> anyhow::Result<()> {
             }
         })
     };
+
+    // Refresh price history once a day and update the episode memory. (Pattern rule weights on
+    // the map are recomputed at the next start.)
+    if cfg.knowledge.enabled {
+        let kcfg = cfg.knowledge.clone();
+        let data_dir = cfg.platform.data_dir.clone();
+        let http = http.clone();
+        let reasoner = system.reasoner.clone();
+        let mut rx = rx.clone();
+        let every = std::time::Duration::from_secs(cfg.knowledge.refresh_hours.max(1) * 3600);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(every) => {}
+                    _ = rx.changed() => break,
+                }
+                let dir = at_app::knowledge::history_dir(&data_dir);
+                at_app::knowledge::refresh_history(&kcfg, &http, &dir).await;
+                match at_app::knowledge::build_knowledge(
+                    &kcfg,
+                    &data_dir,
+                    chrono::Utc::now().date_naive(),
+                ) {
+                    Ok(k) => {
+                        reasoner.set_memory(k.memory);
+                        tracing::info!("episode memory refreshed");
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %format!("{e:#}"), "could not refresh the episode memory")
+                    }
+                }
+            }
+        });
+    }
 
     // Save the waiting trades every 30 seconds (and at shutdown, below).
     let pending_saver = {

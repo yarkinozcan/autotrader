@@ -41,6 +41,8 @@ pub struct ReasoningEngine {
     md: Arc<dyn MarketData>,
     clock: Arc<dyn Clock>,
     memo: Mutex<Memo>,
+    /// Past episodes and pattern checks shown to the council (empty until set).
+    memory: std::sync::RwLock<Arc<crate::knowledge::EpisodeMemory>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -65,6 +67,14 @@ impl ReasoningEngine {
             md,
             clock,
             memo: Mutex::new(Memo::default()),
+            memory: std::sync::RwLock::new(Arc::new(crate::knowledge::EpisodeMemory::default())),
+        }
+    }
+
+    /// Replace the episode memory (e.g. after the daily history refresh).
+    pub fn set_memory(&self, memory: crate::knowledge::EpisodeMemory) {
+        if let Ok(mut m) = self.memory.write() {
+            *m = Arc::new(memory);
         }
     }
 
@@ -141,11 +151,19 @@ impl ReasoningEngine {
             return Ok(vec![]);
         }
 
+        // Past episodes that moved the same map points, with what really happened afterwards.
+        let symbols: Vec<String> = candidates.iter().map(|c| c.symbol.clone()).collect();
+        let context = self
+            .memory
+            .read()
+            .map(|m| m.prompt_block(&triage.seeds, &symbols, 3))
+            .unwrap_or_default();
+
         // c. specialist
         let specialist = Specialist::for_catalyst(triage.catalyst);
         let (assessments, specialist_model) = self
             .council
-            .specialist(specialist, update, &triage, &candidates)
+            .specialist(specialist, update, &triage, &candidates, &context)
             .await?;
         let agreeing: Vec<_> = assessments.into_iter().filter(|a| a.agree).collect();
         if agreeing.is_empty() {
@@ -162,7 +180,7 @@ impl ReasoningEngine {
         // d. devil's advocate
         let (critique, devil_model) = self
             .council
-            .critique(update, &triage, &reviewed, &agreeing)
+            .critique(update, &triage, &reviewed, &agreeing, &context)
             .await?;
 
         let mut models: Vec<String> = Vec::new();

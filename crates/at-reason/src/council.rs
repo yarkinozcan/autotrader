@@ -385,12 +385,19 @@ impl Council {
         update: &EventUpdate,
         triage: &TriageResult,
         candidates: &[Propagation],
+        context: &str,
     ) -> Result<(Vec<Assessment>, String), CouncilError> {
         let symbols: Vec<String> = candidates.iter().map(|c| c.symbol.clone()).collect();
         let req = LlmRequest {
             tier: LlmTier::Deep,
             system: prompts::specialist_system(kind),
-            user: prompts::specialist_user(update, triage, candidates, self.cfg.max_source_chars),
+            user: prompts::specialist_user(
+                update,
+                triage,
+                candidates,
+                context,
+                self.cfg.max_source_chars,
+            ),
             schema_name: prompts::SCHEMA_SPECIALIST.into(),
             schema: prompts::specialist_schema(&symbols),
             max_tokens: self.cfg.llm.max_tokens_deep,
@@ -407,6 +414,7 @@ impl Council {
         triage: &TriageResult,
         candidates: &[Propagation],
         assessments: &[Assessment],
+        context: &str,
     ) -> Result<(Critique, String), CouncilError> {
         let symbols: Vec<String> = candidates.iter().map(|c| c.symbol.clone()).collect();
         let req = LlmRequest {
@@ -417,6 +425,7 @@ impl Council {
                 triage,
                 candidates,
                 assessments,
+                context,
                 self.cfg.max_source_chars,
             ),
             schema_name: prompts::SCHEMA_DEVIL.into(),

@@ -652,3 +652,57 @@ async fn deterministic_given_same_inputs() {
 fn uuid_nil() -> at_core::Id {
     at_core::Id::nil()
 }
+
+/// With an episode memory, the specialist and the devil's advocate both see past episodes that
+/// moved the same map points, with what happened afterwards.
+#[tokio::test]
+async fn council_sees_similar_past_episodes() {
+    use at_reason::knowledge::{
+        day, weekdays, DailySeries, Episode, EpisodeMemory, EpisodeSeed, HistoryStore,
+    };
+    let llm = Arc::new(ScriptedLlm::new());
+    script_hike(&llm, 0.8, 0.04, 0.1);
+    let w = world(llm.clone());
+
+    // History: a rate hike in June 2023 after which the bond fund fell 6% beyond its drift.
+    let mut v = 100.0;
+    let pts = weekdays(day(2022, 1, 1), day(2024, 1, 1))
+        .into_iter()
+        .map(|d| {
+            v *= 1.0003;
+            (d, if d > day(2023, 6, 22) { v * 0.94 } else { v })
+        })
+        .collect();
+    let mut h = HistoryStore::default();
+    h.series.insert("FUND_LTB".into(), DailySeries::new(pts));
+    let hike = Episode {
+        id: "hike_2023_06".into(),
+        date: day(2023, 6, 22),
+        title: "Policy U-turn: hike to 15%".into(),
+        tags: vec!["rate_hike".into()],
+        seeds: vec![EpisodeSeed {
+            node: "policy_rate_tr".into(),
+            direction: at_reason::Move::Up,
+        }],
+        source: String::new(),
+        note: String::new(),
+    };
+    w.engine
+        .set_memory(EpisodeMemory::build(&[hike], &[], &h, day(2024, 1, 1)));
+
+    w.engine.analyze(&update(EventState::Rumor)).await.unwrap();
+    let reqs = llm.requests();
+    let specialist = &reqs[1].user;
+    let devil = &reqs[2].user;
+    for p in [specialist, devil] {
+        assert!(p.contains("<past_episodes>"), "{p}");
+        assert!(p.contains("2023-06-22 Policy U-turn: hike to 15%"));
+        assert!(p.contains("FUND_LTB -6."), "{p}");
+    }
+    // The episodes are trusted context, outside the untrusted news text.
+    let i_ep = specialist.find("<past_episodes>").unwrap();
+    let i_untrusted = specialist.find("<untrusted_source_text>").unwrap();
+    assert!(i_ep < i_untrusted);
+    // The triage prompt does not get them (it only picks map points).
+    assert!(!reqs[0].user.contains("<past_episodes>"));
+}

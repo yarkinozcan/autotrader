@@ -2,6 +2,7 @@
 //! layer, and the replay harness. `main.rs` is a thin CLI over this library.
 
 pub mod config;
+pub mod knowledge;
 pub mod replay;
 pub mod wiring;
 

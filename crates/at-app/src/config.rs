@@ -36,6 +36,9 @@ pub struct AppConfig {
     /// Only used by the `replay` command.
     #[serde(default)]
     pub replay: Option<ReplayConfig>,
+    /// Price history, past episodes and patterns (off unless enabled).
+    #[serde(default)]
+    pub knowledge: crate::knowledge::KnowledgeConfig,
 }
 
 /// A position bought at the start of a replay so that bearish signals have something to act on.
@@ -88,6 +91,7 @@ impl AppConfig {
         self.risk.validate().context("[risk]")?;
         self.execution.validate().context("[execution]")?;
         self.platform.validate().context("[platform]")?;
+        self.knowledge.validate().context("[knowledge]")?;
         anyhow::ensure!(
             (self.execution.starting_cash - self.execution.paper.starting_cash).abs() < 1e-9,
             "execution.starting_cash ({}) must equal execution.paper.starting_cash ({}) or reconciliation fails",
@@ -114,14 +118,48 @@ impl AppConfig {
 
     /// The news-to-asset map: one TOML file, or a folder with one file per section.
     pub fn load_graph(&self, universe: &AssetUniverse) -> anyhow::Result<ExposureGraph> {
-        let graph = ExposureGraph::load(std::path::Path::new(&self.graph_path), universe)
-            .with_context(|| format!("in exposure graph {}", self.graph_path))?;
+        Ok(self
+            .load_graph_and_knowledge(universe, chrono::Utc::now().date_naive())?
+            .0)
+    }
+
+    /// The map plus, when `[knowledge]` is enabled, what history taught: pattern rules (weighted
+    /// by how often they held) are added to the map, and the episode memory is returned.
+    pub fn load_graph_and_knowledge(
+        &self,
+        universe: &AssetUniverse,
+        today: chrono::NaiveDate,
+    ) -> anyhow::Result<(ExposureGraph, Option<crate::knowledge::Knowledge>)> {
+        let knowledge = if self.knowledge.enabled {
+            Some(
+                crate::knowledge::build_knowledge(&self.knowledge, &self.platform.data_dir, today)
+                    .context("loading episodes and patterns")?,
+            )
+        } else {
+            None
+        };
+        let extra = knowledge
+            .as_ref()
+            .map(|k| k.edges.clone())
+            .unwrap_or_default();
+        let (graph, added) = ExposureGraph::load_with_edges(
+            std::path::Path::new(&self.graph_path),
+            universe,
+            &extra,
+        )
+        .with_context(|| format!("in exposure graph {}", self.graph_path))?;
+        if knowledge.is_some() {
+            tracing::info!(
+                pattern_rules = added.len(),
+                "exposure graph: pattern rules added (weighted by history)"
+            );
+        }
         if !graph.skipped_symbols().is_empty() {
             tracing::info!(
                 symbols = ?graph.skipped_symbols(),
                 "exposure graph: assets on the map that this config does not trade were left out"
             );
         }
-        Ok(graph)
+        Ok((graph, knowledge))
     }
 }

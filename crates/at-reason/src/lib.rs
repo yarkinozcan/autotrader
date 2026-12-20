@@ -13,6 +13,7 @@ pub mod config;
 pub mod council;
 pub mod engine;
 pub mod graph;
+pub mod knowledge;
 pub mod llm;
 pub mod priced_in;
 pub mod prompts;

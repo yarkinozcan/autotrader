@@ -1,0 +1,3 @@
+{"chart":{"result":[{"meta":{"currency":"TRY","symbol":"TRY=X","gmtoffset":10800,"timezone":"TRT","dataGranularity":"1d","range":"max"},
+"timestamp":[1683838800,1684098000,1684184400,1684270800],
+"indicators":{"quote":[{"close":[19.58,19.65,null,19.81]}],"adjclose":[{"adjclose":[19.60,19.66,null,19.82]}]}}],"error":null}}
