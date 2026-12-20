@@ -395,3 +395,48 @@ async fn dashboard_page_is_read_from_disk_so_it_updates_without_a_restart() {
     let (_, v2, _) = call(&app, Method::GET, "/api/ui-version", None, None).await;
     assert_ne!(json(&v2)["version"], json(&v1)["version"]);
 }
+
+#[tokio::test]
+async fn game_mode_button_pauses_the_ai_and_survives_restarts_until_turned_off() {
+    let h = harness();
+    let app = router_with_token(h.pipeline.clone(), None);
+    let file = h.pipeline.config().data_dir.join("AI_PAUSED");
+
+    let (code, _, _) = call(
+        &app,
+        Method::POST,
+        "/api/game-mode",
+        Some(r#"{"on":true}"#),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(h.pipeline.ai_paused());
+    assert!(
+        file.exists(),
+        "pause file written so a restart stays paused"
+    );
+
+    let (code, _, _) = call(
+        &app,
+        Method::POST,
+        "/api/game-mode",
+        Some(r#"{"on":false}"#),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(!h.pipeline.ai_paused());
+    assert!(!file.exists());
+
+    // Turning it off twice is fine.
+    let (code, _, _) = call(
+        &app,
+        Method::POST,
+        "/api/game-mode",
+        Some(r#"{"on":false}"#),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+}

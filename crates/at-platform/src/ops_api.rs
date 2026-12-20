@@ -7,6 +7,7 @@
 //! | `GET /trace/{id}` | causal trace for any id in the chain (JSON) |
 //! | `GET /journal?kind=&limit=` | newest journal entries |
 //! | `POST /halt` | engage the kill switch; optional body `{"reason": "..."}` |
+//! | `POST /api/game-mode` | pause or resume the local AI; body `{"on": true}` or `{"on": false}` |
 //!
 //! There is deliberately **no resume endpoint**: resuming means deleting `<data_dir>/KILL` and
 //! restarting, done from the CLI by a human. The server binds loopback by default; a non-loopback
@@ -82,6 +83,7 @@ pub fn router_with_token(pipeline: Arc<Pipeline>, token: Option<String>) -> Rout
         .route("/trace/{id}", get(trace))
         .route("/journal", get(journal))
         .route("/halt", post(halt))
+        .route("/api/game-mode", post(game_mode))
         .route("/", get(crate::dashboard::page))
         .route("/api/summary", get(crate::dashboard::summary))
         .route("/api/equity", get(crate::dashboard::equity))
@@ -263,6 +265,34 @@ async fn journal(State(st): State<AppState>, Query(q): Query<JournalQuery>) -> R
             format!("journal task failed: {e}"),
         ),
     }
+}
+
+#[derive(Deserialize)]
+struct GameModeRequest {
+    on: bool,
+}
+
+/// Game mode on: the `AI_PAUSED` file is written (so it survives restarts) and the AI pauses at
+/// once; the engine frees the GPU within seconds. Off: the file is removed and the AI resumes.
+async fn game_mode(State(st): State<AppState>, Json(req): Json<GameModeRequest>) -> Response {
+    let file = st.pipeline.config().data_dir.join("AI_PAUSED");
+    let written = if req.on {
+        std::fs::write(&file, "paused from the dashboard\n")
+    } else {
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    };
+    if let Err(e) = written {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("could not update {}: {e}", file.display()) })),
+        )
+            .into_response();
+    }
+    st.pipeline.set_ai_paused(req.on);
+    Json(json!({ "ai_paused": req.on })).into_response()
 }
 
 #[derive(Deserialize, Default)]

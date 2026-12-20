@@ -33,6 +33,7 @@
     border-radius: 8px; padding: 6px 12px; cursor: pointer; }
   button:hover { border-color: var(--faint); }
   button.danger { color: #ffb4b2; border-color: #5a2a2a; }
+  button.on { color: #ffd88a; border-color: #6b5326; background: #2e2616; }
   button.danger:hover { background: #3a1d1d; }
 
   main { padding: 20px 24px 40px; max-width: 1500px; margin: 0 auto; display: grid; gap: 16px; }
@@ -109,6 +110,7 @@
   <span class="pill" title="All trades use play money">Paper money</span>
   <span class="spacer"></span>
   <span class="muted" id="updated"></span>
+  <button id="game" title="Pause the local AI and free the GPU (for gaming). Prices and waiting trades keep running.">Game mode: off</button>
   <button class="danger" id="halt" title="Stop all new trading immediately">Stop trading</button>
 </header>
 
@@ -207,6 +209,10 @@ async function loadSummary() {
   st.lastElementChild.textContent = label;
   st.title = s.kill_reason || "";
   $("halt").disabled = kind === "bad" && label === "Trading stopped";
+  gameOn = !!h.ai_paused;
+  const g = $("game");
+  g.textContent = gameOn ? "Game mode: on · resume AI" : "Game mode: off";
+  g.className = gameOn ? "on" : "";
   $("updated").textContent = "Updated " + new Date().toLocaleTimeString("en-GB");
   if (!s.has_portfolio) {
     $("cards").innerHTML = '<div class="card big"><div class="label">Balance</div><div class="value">Waiting for the first snapshot…</div></div>';
@@ -432,9 +438,21 @@ async function loadTrades() {
     : '<div class="empty">No trades yet.</div>';
 }
 
+// ---------- game mode ----------
+let gameOn = false;
+$("game").onclick = async () => {
+  const g = $("game");
+  g.disabled = true;
+  try {
+    const r = await fetch("/api/game-mode", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on: !gameOn }) });
+    if (!r.ok) alert("Could not change game mode: " + (await r.text()));
+  } finally { g.disabled = false; refresh(); }
+};
+
 // ---------- stop button ----------
 $("halt").onclick = async () => {
-  if (!confirm("Stop all new trading now?\n\nExisting holdings are kept. To resume later, double-click resume-trading.bat in the app folder.")) return;
+  if (!confirm("Stop all new trading now?\n\nHoldings are kept. Waiting trades are frozen until you resume (double-click resume-trading.bat in the app folder).\nThe AI keeps running: to free the GPU, use Game mode instead.")) return;
   try {
     await fetch("/halt", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reason: "stopped from the dashboard" }) });
