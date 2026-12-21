@@ -425,6 +425,11 @@ pub(crate) async fn markets(
     Json(rows).into_response()
 }
 
+/// What the map has learned so far (plain text).
+pub(crate) async fn learning(State(AppState { pipeline: p, .. }): State<AppState>) -> Response {
+    axum::Json(serde_json::json!({ "text": p.learning_report() })).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

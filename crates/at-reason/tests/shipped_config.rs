@@ -232,8 +232,11 @@ fn shipped_map_has_sections_and_covers_every_live_asset() {
         toml::from_str(&std::fs::read_to_string(config_path("live-paper.toml")).unwrap()).unwrap();
     let universe = at_core::AssetUniverse::from_config(&live.universe).unwrap();
     let full = ExposureGraph::load(&config_path("graph"), &universe).unwrap();
+    // Only the placeholder TEFAS funds (no live price) are left out of the live map.
     assert!(
-        full.skipped_symbols().is_empty(),
+        full.skipped_symbols()
+            .iter()
+            .all(|s| s == "FUND_LTB" || s == "FUND_MM"),
         "{:?}",
         full.skipped_symbols()
     );

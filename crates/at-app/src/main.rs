@@ -341,6 +341,44 @@ async fn run(path: &Path) -> anyhow::Result<()> {
         });
     }
     let ops = tokio::spawn(at_platform::serve(system.pipeline.clone(), rx.clone()));
+    // Continuous map learning: restore what was learned, then every 10 minutes check stories
+    // whose outcome is due against prices, update link strengths (at most once a day) and
+    // swap in the updated map. Saved to map_learning.json.
+    let learn_path = cfg.platform.data_dir.join("map_learning.json");
+    if let Ok(text) = std::fs::read_to_string(&learn_path) {
+        match serde_json::from_str(&text) {
+            Ok(state) => {
+                system.reasoner.restore_learning(state);
+                tracing::info!(path = %learn_path.display(), "map learning restored");
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read map_learning.json; starting fresh")
+            }
+        }
+    }
+    let learner_task = {
+        let reasoner = system.reasoner.clone();
+        let pipeline = system.pipeline.clone();
+        let path = learn_path.clone();
+        let report_path = cfg.platform.data_dir.join("map-learning-report.txt");
+        let mut rx = rx.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(600));
+            loop {
+                tokio::select! {
+                    _ = every.tick() => {}
+                    _ = rx.changed() => break,
+                }
+                let report = reasoner.learn();
+                let _ = std::fs::write(&report_path, &report);
+                pipeline.set_learning_report(report);
+                if let Err(e) = save_learning(&reasoner, &path) {
+                    tracing::warn!(error = %format!("{e:#}"), "could not save map learning");
+                }
+            }
+        })
+    };
+
     let main_loop = tokio::spawn(system.pipeline.clone().run(rx.clone()));
 
     // Save learned source weights every 5 minutes and at shutdown.
@@ -437,10 +475,20 @@ async fn run(path: &Path) -> anyhow::Result<()> {
     ops.await.context("ops task")??;
     let _ = saver.await;
     let _ = pending_saver.await;
+    let _ = learner_task.await;
+    save_learning(&system.reasoner, &learn_path)?;
+    tracing::info!(path = %learn_path.display(), "saved map learning");
     let waiting = at_app::save_pending(&system.executor, &pend_path).await?;
     tracing::info!(waiting, path = %pend_path.display(), "saved waiting trades");
     at_app::save_credibility(&system, &cred_path)?;
     tracing::info!(path = %cred_path.display(), "saved learned source weights");
+    Ok(())
+}
+
+fn save_learning(reasoner: &at_reason::engine::ReasoningEngine, path: &Path) -> anyhow::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string(&reasoner.learner().snapshot())?)?;
+    std::fs::rename(&tmp, path)?;
     Ok(())
 }
 

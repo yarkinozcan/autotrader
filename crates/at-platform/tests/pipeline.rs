@@ -599,3 +599,44 @@ async fn game_mode_drops_held_news_older_than_six_hours() {
     assert_eq!(st.signals, 0);
     assert_eq!(h.pipeline.health().held_for_ai, 0);
 }
+
+#[tokio::test]
+async fn an_idea_rejected_for_an_old_price_waits_for_a_fresh_one() {
+    let h = harness();
+    h.risk.stale_quote.store(true, Ordering::SeqCst);
+    h.item("Banks rally at the open");
+    let st = h.pipeline.tick().await;
+    assert_eq!((st.signals, st.fills), (1, 0), "rejected: price too old");
+
+    // No new price yet: still waiting, nothing traded.
+    h.advance(60);
+    let st = h.pipeline.housekeeping_cycle().await;
+    assert_eq!(st.fills, 0);
+
+    // A fresh price arrives (the delayed market's first price of the day).
+    h.risk.stale_quote.store(false, Ordering::SeqCst);
+    h.advance(60);
+    h.md.set_price("BTCTRY", 101.0, h.clock.now());
+    let st = h.pipeline.housekeeping_cycle().await;
+    assert_eq!(st.fills, 1, "re-checked with the fresh price and traded");
+
+    // Handled once only.
+    h.advance(60);
+    h.md.set_price("BTCTRY", 102.0, h.clock.now());
+    let st = h.pipeline.housekeeping_cycle().await;
+    assert_eq!(st.fills, 0);
+}
+
+#[tokio::test]
+async fn a_waiting_idea_is_dropped_after_thirty_minutes_without_a_fresh_price() {
+    let h = harness();
+    h.risk.stale_quote.store(true, Ordering::SeqCst);
+    h.item("Banks rally at the open");
+    h.pipeline.tick().await;
+    h.advance(31 * 60);
+    h.pipeline.housekeeping_cycle().await;
+    h.risk.stale_quote.store(false, Ordering::SeqCst);
+    h.md.set_price("BTCTRY", 101.0, h.clock.now());
+    let st = h.pipeline.housekeeping_cycle().await;
+    assert_eq!(st.fills, 0, "waited too long: dropped");
+}

@@ -8,7 +8,7 @@
 # Secrets are never stored here: *_env keys name environment variables.
 #
 # BEFORE RELYING ON PAPER RESULTS
-#  - Replace FUND_MM / FUND_LTB with real TEFAS fund codes and give every asset a live price feed
+#  - TEFAS funds are not traded here (no free live NAV feed); add real fund codes and a feed to use them
 #    (the simulated feed below produces random prices and is only for smoke tests).
 #  - Verify every URL marked "VERIFY BEFORE USE" in [ingest].
 #  - Add this year's religious holidays and half days to [execution.calendar].
@@ -16,7 +16,7 @@
 graph_path = "config/graph"         # one file per section: core, tech & AI, energy, banks, ...
 
 # Tradeable universe. Base currency TRY. Symbols match at_core::testkit::sample_universe().
-# Fund codes FUND_MM / FUND_LTB are placeholders: replace with real TEFAS fund codes you hold.
+# No TEFAS funds: the placeholder fund codes were removed so ideas only go to assets with live prices.
 [universe]
 base_currency = "TRY"
 
@@ -84,23 +84,6 @@ venue = "bist"
 currency = "TRY"
 groups = ["bist", "banks", "rate_sensitive"]
 hedge_proxy = { symbol = "US100", beta = 0.4 }
-
-[[universe.assets]]
-symbol = "FUND_MM"
-name = "Money market fund (placeholder code)"
-class = "tefas_fund"
-venue = "tefas"
-currency = "TRY"
-groups = ["tefas", "money_market"]
-safe_haven = true
-
-[[universe.assets]]
-symbol = "FUND_LTB"
-name = "Long-term bond fund (placeholder code)"
-class = "tefas_fund"
-venue = "tefas"
-currency = "TRY"
-groups = ["tefas", "bonds", "rate_sensitive"]
 
 [[universe.assets]]
 symbol = "USDTRY"
@@ -689,6 +672,30 @@ ollama_url = "http://127.0.0.1:11434" # where Ollama listens (its default)
 ollama_model = "qwen3:14b"            # used for every stage when provider = "ollama"
 ollama_timeout_secs = 180             # one local answer can take a while on first load
 
+
+# --- continuous map learning --------------------------------------------------------------
+# Every story's predictions (from the map) are checked against real price moves after
+# `horizon_hours`, measured against peers of the same class (a market-wide move teaches
+# nothing). Links that keep holding get stronger, links that keep failing weaker: slowly
+# (at most max_step_per_day of change per day), within [min_multiplier, max_multiplier]
+# of their hand-made strength. Strongly supported new links are added with a small weight.
+# Report: data/live/map-learning-report.txt and the dashboard. State: data/live/map_learning.json
+[reasoning.learning]
+enabled = true
+horizon_hours = 24
+max_wait_hours = 96            # closed markets are measured when they reopen
+min_move = 0.005               # moves beyond peers smaller than 0.5% are noise
+half_life_days = 90            # older evidence counts less
+evidence_scale = 4.0           # evidence needed for half of the full change
+min_multiplier = 0.3           # a link never drops below 30% of its strength
+max_multiplier = 1.7
+max_step_per_day = 0.1
+discover = true                # add new links when the data strongly supports them
+discover_min_days = 8
+discover_min_agreement = 0.8
+discover_max_p = 0.01
+discover_max_weight = 0.35
+
 [risk]
 # --- freshness ---------------------------------------------------------------------------
 max_signal_age_secs_urgent = 120
@@ -775,7 +782,6 @@ max_increase_weight = 0.12     # was 0.08
 [risk.rotation]
 geopolitical    = [{ symbol = "XAUTRY_G", fraction = 0.5 }]
 technology      = [{ symbol = "XAUTRY_G", fraction = 0.5 }]
-monetary_policy = [{ symbol = "FUND_MM",  fraction = 1.0 }]
 
 [execution]
 # "paper" (default). "live" additionally requires the env var AUTOTRADER_LIVE_ACK=I_ACCEPT_REAL_MONEY_RISK

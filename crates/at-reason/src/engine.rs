@@ -36,7 +36,11 @@ struct Memo {
 pub struct ReasoningEngine {
     cfg: ReasonConfig,
     council: Council,
-    graph: ExposureGraph,
+    /// The map as loaded (hand-made links plus history-checked pattern rules).
+    base_graph: ExposureGraph,
+    /// The map in use: `base_graph` with everything learned applied.
+    graph: std::sync::RwLock<Arc<ExposureGraph>>,
+    learner: crate::learning::MapLearner,
     universe: Arc<AssetUniverse>,
     md: Arc<dyn MarketData>,
     clock: Arc<dyn Clock>,
@@ -61,13 +65,59 @@ impl ReasoningEngine {
     ) -> Self {
         ReasoningEngine {
             council: Council::new(cfg.clone(), llm, clock.clone()),
+            learner: crate::learning::MapLearner::new(cfg.learning.clone()),
             cfg,
-            graph,
+            graph: std::sync::RwLock::new(Arc::new(graph.clone())),
+            base_graph: graph,
             universe,
             md,
             clock,
             memo: Mutex::new(Memo::default()),
             memory: std::sync::RwLock::new(Arc::new(crate::knowledge::EpisodeMemory::default())),
+        }
+    }
+
+    /// The map currently in use (with learned changes).
+    pub fn current_graph(&self) -> Arc<ExposureGraph> {
+        self.graph
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|e| e.into_inner().clone())
+    }
+
+    /// The continuous map learner.
+    pub fn learner(&self) -> &crate::learning::MapLearner {
+        &self.learner
+    }
+
+    /// Learning pass: measure outcomes whose time has come, move link strengths (at most once a
+    /// day), add well-supported new links and swap in the updated map. Returns the report.
+    pub fn learn(&self) -> String {
+        let now = self.clock.now();
+        let finished = self.learner.resolve(now, self.md.as_ref());
+        let stepped = self.learner.step(now);
+        if stepped || finished > 0 {
+            let updated = self.learner.apply(&self.base_graph);
+            if let Ok(mut g) = self.graph.write() {
+                *g = Arc::new(updated);
+            }
+        }
+        if finished > 0 || stepped {
+            tracing::info!(
+                stories_checked = finished,
+                links_updated = stepped,
+                "map learning"
+            );
+        }
+        self.learner.report(&self.base_graph, now)
+    }
+
+    /// Restore saved learning and apply it to the map right away.
+    pub fn restore_learning(&self, state: crate::learning::LearnerState) {
+        self.learner.restore(state);
+        let updated = self.learner.apply(&self.base_graph);
+        if let Ok(mut g) = self.graph.write() {
+            *g = Arc::new(updated);
         }
     }
 
@@ -134,17 +184,31 @@ impl ReasoningEngine {
     async fn run(&self, update: &EventUpdate, now: Timestamp) -> Result<Vec<Signal>, CouncilError> {
         let ev = &update.event;
 
+        let graph = self.current_graph();
+
         // a. triage
-        let (triage, triage_model) = self.council.triage(update, &self.graph).await?;
+        let (triage, triage_model) = self.council.triage(update, &graph).await?;
         if !triage.relevant || triage.seeds.is_empty() {
             debug!(event = %ev.id, relevant = triage.relevant, "triage: nothing to trade");
             return Ok(vec![]);
         }
 
+        // Learning: remember what this story predicts for every asset, checked against prices
+        // later (whether or not anything gets traded).
+        self.learner.record(
+            ev.id,
+            &ev.title,
+            now,
+            &triage.seeds,
+            &graph,
+            self.md.as_ref(),
+            &self.universe,
+            self.cfg.max_depth,
+            self.cfg.decay,
+        );
+
         // b. propagate
-        let props = self
-            .graph
-            .propagate(&triage.seeds, self.cfg.max_depth, self.cfg.decay);
+        let props = graph.propagate(&triage.seeds, self.cfg.max_depth, self.cfg.decay);
         let candidates = self.candidates(props);
         if candidates.is_empty() {
             debug!(event = %ev.id, "no candidate above min_impact");

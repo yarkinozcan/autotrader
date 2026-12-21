@@ -100,6 +100,7 @@
   .ideas { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   .idea { font-size: 12px; background: var(--panel2); border-radius: 6px; padding: 2px 8px; }
   .idea.ok { box-shadow: inset 0 0 0 1px #2f6b4b; } .idea.no { opacity: .65; }
+  .learnbox { margin: 0; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); max-height: 360px; overflow: auto; }
   footer { color: var(--faint); font-size: 12px; text-align: center; padding: 10px; }
 </style>
 </head>
@@ -159,6 +160,10 @@
       <h2 style="margin-top:22px">Last 24 hours</h2>
       <div id="activity"></div>
     </div>
+  </section>
+  <section class="panel">
+    <h2>What the map learned <span class="right muted">news vs. real price moves · updated every 10 min · links change at most 10% a day</span></h2>
+    <pre id="learning" class="learnbox">Loading…</pre>
   </section>
 </main>
 <footer>Runs on this computer only · data refreshes every 15 seconds</footer>
@@ -465,8 +470,12 @@ function showError(e) {
   st.lastElementChild.textContent = "Engine not reachable";
   st.title = String(e);
 }
+async function loadLearning() {
+  const r = await get("/api/learning");
+  $("learning").textContent = r.text || "Starting… the first report appears a few seconds after the engine starts.";
+}
 async function refresh() {
-  try { await Promise.all([loadSummary(), loadMarkets(), loadNews(), loadTrades(), loadPending()]); }
+  try { await Promise.all([loadSummary(), loadMarkets(), loadNews(), loadTrades(), loadPending(), loadLearning()]); }
   catch (e) { showError(e); }
 }
 // Reload this window when a new dashboard version is installed (no engine restart needed).

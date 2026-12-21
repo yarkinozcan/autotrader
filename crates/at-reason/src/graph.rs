@@ -408,6 +408,138 @@ impl ExposureGraph {
         self.nodes.values().filter(|n| n.kind != NodeKind::Asset)
     }
 
+    /// The edge `from -> to`, if present.
+    pub fn edge(&self, from: &str, to: &str) -> Option<&Edge> {
+        self.out
+            .get(from)
+            .and_then(|v| v.iter().find(|e| e.to == to))
+    }
+
+    /// Every edge, grouped by source node.
+    pub fn edges(&self) -> impl Iterator<Item = &Edge> {
+        self.out.values().flatten()
+    }
+
+    /// Node id of the asset node for `symbol`.
+    pub fn asset_node(&self, symbol: &str) -> Option<&str> {
+        self.nodes
+            .values()
+            .find(|n| n.kind == NodeKind::Asset && n.symbol.as_deref() == Some(symbol))
+            .map(|n| n.id.as_str())
+    }
+
+    /// Like [`propagate`](Self::propagate), but per asset every path's signed contribution and
+    /// the edges it used (as `"from->to"` keys). Used to learn which links held.
+    pub fn path_edges(
+        &self,
+        seeds: &[Seed],
+        max_depth: usize,
+        decay: f64,
+    ) -> BTreeMap<String, Vec<(f64, Vec<String>)>> {
+        let mut out: BTreeMap<String, Vec<(f64, Vec<String>)>> = BTreeMap::new();
+        for seed in seeds {
+            let Some(node) = self.nodes.get(&seed.node_id) else {
+                continue;
+            };
+            if node.kind == NodeKind::Asset || !seed.strength.is_finite() {
+                continue;
+            }
+            let acc = seed.strength.clamp(0.0, 1.0) * seed.direction.sign();
+            let mut on_path = vec![node.id.as_str()];
+            let mut used: Vec<String> = Vec::new();
+            self.walk_edges(
+                &node.id,
+                &mut on_path,
+                &mut used,
+                acc,
+                1,
+                max_depth,
+                decay,
+                &mut out,
+            );
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_edges<'a>(
+        &'a self,
+        node: &str,
+        on_path: &mut Vec<&'a str>,
+        used: &mut Vec<String>,
+        acc: f64,
+        hops: usize,
+        max_depth: usize,
+        decay: f64,
+        out: &mut BTreeMap<String, Vec<(f64, Vec<String>)>>,
+    ) {
+        let Some(edges) = self.out.get(node) else {
+            return;
+        };
+        for e in edges {
+            if on_path.contains(&e.to.as_str()) {
+                continue;
+            }
+            let Some(target) = self.nodes.get(&e.to) else {
+                continue;
+            };
+            let acc_next = acc * f64::from(e.sign) * e.weight;
+            used.push(format!("{}->{}", e.from, e.to));
+            if let (NodeKind::Asset, Some(symbol)) = (target.kind, target.symbol.as_ref()) {
+                out.entry(symbol.clone())
+                    .or_default()
+                    .push((acc_next * decay.powi(hops as i32 - 1), used.clone()));
+            } else if hops < max_depth {
+                on_path.push(e.to.as_str());
+                self.walk_edges(
+                    &e.to,
+                    on_path,
+                    used,
+                    acc_next,
+                    hops + 1,
+                    max_depth,
+                    decay,
+                    out,
+                );
+                on_path.pop();
+            }
+            used.pop();
+        }
+    }
+
+    /// A copy with learned link strengths applied (`multipliers` keyed `"from->to"`; weights are
+    /// kept within [0.01, 1]) and learned new links added (skipped if the link already exists or
+    /// an end is unknown or the source is an asset).
+    pub fn with_learning(&self, multipliers: &BTreeMap<String, f64>, extra: &[Edge]) -> Self {
+        let mut g = self.clone();
+        for edges in g.out.values_mut() {
+            for e in edges.iter_mut() {
+                if let Some(m) = multipliers.get(&format!("{}->{}", e.from, e.to)) {
+                    if m.is_finite() && *m > 0.0 {
+                        e.weight = (e.weight * m).clamp(0.01, 1.0);
+                    }
+                }
+            }
+        }
+        for e in extra {
+            let ok = (e.sign == 1 || e.sign == -1)
+                && e.weight.is_finite()
+                && e.weight > 0.0
+                && e.weight <= 1.0
+                && e.from != e.to
+                && g.nodes
+                    .get(&e.from)
+                    .is_some_and(|n| n.kind != NodeKind::Asset)
+                && g.nodes.contains_key(&e.to)
+                && g.edge(&e.from, &e.to).is_none();
+            if ok {
+                g.out.entry(e.from.clone()).or_default().push(e.clone());
+                g.edge_count += 1;
+            }
+        }
+        g
+    }
+
     /// Enumerate simple paths (no repeated node) of at most `max_depth` edges from each seed to
     /// asset nodes. A path contributes `strength * dir * prod(sign*weight) * decay^(hops-1)`;
     /// contributions are summed per asset and clamped to [-1, 1]. Unknown or asset seeds and

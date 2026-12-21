@@ -110,6 +110,8 @@ pub struct StubRisk {
     pub snapshot_alerts: Mutex<Vec<Alert>>,
     pub rejected_with_intents: AtomicBool,
     pub evaluations: AtomicUsize,
+    /// Reject every signal as "quote too old" (the quote check fails).
+    pub stale_quote: AtomicBool,
 }
 
 impl Default for StubRisk {
@@ -121,6 +123,7 @@ impl Default for StubRisk {
             snapshot_alerts: Mutex::new(vec![]),
             rejected_with_intents: AtomicBool::new(false),
             evaluations: AtomicUsize::new(0),
+            stale_quote: AtomicBool::new(false),
         }
     }
 }
@@ -156,6 +159,35 @@ impl RiskGate for StubRisk {
     fn evaluate(&self, signal: &Signal, _: &PortfolioSnapshot) -> RiskDecision {
         self.evaluations.fetch_add(1, Ordering::SeqCst);
         let id = new_id();
+        if self.stale_quote.load(Ordering::SeqCst) {
+            return RiskDecision {
+                id,
+                signal_id: Some(signal.id),
+                event_id: Some(signal.event_id),
+                at: signal.created_at,
+                verdict: Verdict::Rejected,
+                reasons: vec![format!(
+                    "quote: {}: quote is 9999s old, limit 1800s (venue open)",
+                    signal.symbol
+                )],
+                checks: vec![
+                    CheckResult {
+                        name: "mode".into(),
+                        passed: true,
+                        detail: "ok".into(),
+                    },
+                    CheckResult {
+                        name: "quote".into(),
+                        passed: false,
+                        detail: format!(
+                            "{}: quote is 9999s old, limit 1800s (venue open)",
+                            signal.symbol
+                        ),
+                    },
+                ],
+                intents: vec![],
+            };
+        }
         let halted = *self.mode.lock().unwrap() == TradingMode::Halted
             && !self.ignore_mode.load(Ordering::SeqCst);
         let reject = halted || signal.symbol == "REJECTME";

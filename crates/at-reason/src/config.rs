@@ -90,6 +90,8 @@ pub struct ReasonConfig {
     pub memo_retention_hours: u32,
     /// LLM backend.
     pub llm: LlmConfig,
+    /// Continuous map learning from what news predicted vs. how prices moved.
+    pub learning: crate::learning::LearningConfig,
 }
 
 impl Default for ReasonConfig {
@@ -106,6 +108,7 @@ impl Default for ReasonConfig {
             max_source_chars: 4000,
             memo_retention_hours: 168,
             llm: LlmConfig::default(),
+            learning: crate::learning::LearningConfig::default(),
         }
     }
 }
@@ -123,6 +126,7 @@ impl ReasonConfig {
             }
             Ok(())
         };
+        self.learning.validate()?;
         if !(1..=5).contains(&self.max_depth) {
             anyhow::bail!("reasoning.max_depth must be 1..=5, got {}", self.max_depth);
         }

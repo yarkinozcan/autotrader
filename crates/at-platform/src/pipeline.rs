@@ -194,7 +194,15 @@ pub struct Pipeline {
     ai_paused: std::sync::atomic::AtomicBool,
     /// Latest update per event, held while the AI is paused.
     held: Mutex<Vec<(EventUpdate, Timestamp)>>,
+    /// Ideas rejected only because the price was too old (e.g. a 15-minute-delayed market that
+    /// just opened): (signal, when the news arrived, when it was parked). Re-checked as soon as a
+    /// newer price arrives, for up to `PARK_MAX_MINUTES`.
+    parked: Mutex<Vec<(Signal, Timestamp, Timestamp)>>,
+    learning_report: Mutex<String>,
 }
+
+/// How long an idea waits for a fresh price before it is dropped.
+const PARK_MAX_MINUTES: i64 = 30;
 
 /// Held stories older than this when the AI resumes are dropped: the market has moved on.
 const HELD_MAX_AGE_HOURS: i64 = 6;
@@ -258,6 +266,8 @@ impl Pipeline {
             backlog: std::sync::atomic::AtomicUsize::new(0),
             ai_paused: std::sync::atomic::AtomicBool::new(false),
             held: Mutex::new(Vec::new()),
+            parked: Mutex::new(Vec::new()),
+            learning_report: Mutex::new(String::new()),
         };
         if pipeline.kill.is_active() {
             pipeline.set_risk_mode(TradingMode::Halted, "KILL file present at start-up");
@@ -669,6 +679,20 @@ impl Pipeline {
         }
     }
 
+    /// Latest plain-text report of what the map learned (shown on the dashboard).
+    pub fn set_learning_report(&self, text: String) {
+        if let Ok(mut r) = self.learning_report.lock() {
+            *r = text;
+        }
+    }
+
+    pub fn learning_report(&self) -> String {
+        self.learning_report
+            .lock()
+            .map(|r| r.clone())
+            .unwrap_or_default()
+    }
+
     pub fn ai_paused(&self) -> bool {
         self.ai_paused.load(Ordering::SeqCst)
     }
@@ -730,6 +754,7 @@ impl Pipeline {
         self.refresh_kill_switch().await;
         self.housekeeping(&mut st).await;
         self.analyse_held(&mut st).await;
+        self.recheck_parked(&mut st).await;
         self.mark_tick();
         st.errors = (self.stage_errors.load(Ordering::SeqCst) - errors_before) as usize;
         self.metrics.inc("at_ticks_total", &[]);
@@ -825,6 +850,65 @@ impl Pipeline {
                 continue;
             };
             self.observe_latency("decision", received_at);
+            let waits_for_price = stale_quote_only(&decision);
+            self.handle_decision(decision, Some(received_at), st).await;
+            if waits_for_price {
+                self.park(signal, received_at);
+            }
+        }
+    }
+
+    fn park(&self, signal: Signal, received_at: Timestamp) {
+        tracing::info!(
+            symbol = %signal.symbol,
+            "idea waits for a fresh price (up to {PARK_MAX_MINUTES} min) instead of being dropped"
+        );
+        if let Ok(mut p) = self.parked.lock() {
+            p.retain(|(s, _, _)| s.id != signal.id);
+            p.push((signal, received_at, self.clock.now()));
+        }
+    }
+
+    /// Ideas parked for an old price: re-check those whose price has been updated since; drop
+    /// those that waited too long.
+    async fn recheck_parked(&self, st: &mut TickStats) {
+        let now = self.clock.now();
+        let due: Vec<(Signal, Timestamp, Timestamp)> = match self.parked.lock() {
+            Ok(mut p) if !p.is_empty() => {
+                let mut due = Vec::new();
+                let mut keep = Vec::new();
+                for entry in p.drain(..) {
+                    let (sig, _, parked_at) = &entry;
+                    let fresh = self
+                        .market_data
+                        .quote(&sig.symbol)
+                        .is_some_and(|q| q.at > *parked_at);
+                    if fresh {
+                        due.push(entry);
+                    } else if now - *parked_at < ChronoDuration::minutes(PARK_MAX_MINUTES) {
+                        keep.push(entry);
+                    } else {
+                        tracing::info!(symbol = %sig.symbol, "no fresh price within {PARK_MAX_MINUTES} min; idea dropped");
+                    }
+                }
+                *p = keep;
+                due
+            }
+            _ => return,
+        };
+        for (signal, received_at, _) in due {
+            let Some(snapshot) = self.fresh_snapshot(&[signal.id]).await else {
+                continue;
+            };
+            let Some(decision) = self
+                .guard_sync("risk.evaluate", &[signal.id], || {
+                    self.risk.evaluate(&signal, &snapshot)
+                })
+                .await
+            else {
+                continue;
+            };
+            tracing::info!(symbol = %signal.symbol, verdict = ?decision.verdict, "re-checked an idea with a fresh price");
             self.handle_decision(decision, Some(received_at), st).await;
         }
     }
@@ -1272,4 +1356,14 @@ fn describe_metrics(m: &Metrics) {
     ] {
         m.describe(name, help);
     }
+}
+
+/// The decision failed only because the price was too old (the quote check is the failing one
+/// and it reports an age). Such an idea can wait for a fresh price.
+fn stale_quote_only(d: &RiskDecision) -> bool {
+    d.verdict == Verdict::Rejected
+        && d.checks.iter().filter(|c| !c.passed).count() == 1
+        && d.checks
+            .iter()
+            .any(|c| !c.passed && c.name == "quote" && c.detail.contains("s old, limit"))
 }
