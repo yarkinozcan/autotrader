@@ -286,6 +286,28 @@ async fn run(path: &Path) -> anyhow::Result<()> {
         }
     }
 
+    // Fast breakout strategy (rule-based, real-time crypto prices, own budget). On start and then
+    // daily it downloads minute history and re-runs the history test; it only opens trades while
+    // that test is profitable after costs. State: momentum.json; report: momentum-backtest.txt.
+    let momentum = if cfg.momentum.enabled {
+        let trader = std::sync::Arc::new(at_platform::momentum_live::MomentumTrader::new(
+            cfg.momentum.clone(),
+            system.universe.clone(),
+            system.pipeline.clone(),
+        ));
+        let path = cfg.platform.data_dir.join("momentum.json");
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            match serde_json::from_str(&text) {
+                Ok(state) => trader.restore(state),
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not read momentum.json; starting fresh")
+                }
+            }
+        }
+        Some((trader, path))
+    } else {
+        None
+    };
     // Game mode: an AI_PAUSED file in the data folder pauses the local AI and frees the GPU.
     // Prices, waiting trades and news checking keep running. Survives restarts.
     let pause_file = cfg.platform.data_dir.join("AI_PAUSED");
@@ -341,6 +363,54 @@ async fn run(path: &Path) -> anyhow::Result<()> {
         });
     }
     let ops = tokio::spawn(at_platform::serve(system.pipeline.clone(), rx.clone()));
+
+    let momentum_tasks = momentum.as_ref().map(|(trader, path)| {
+        let history = {
+            let trader = trader.clone();
+            let http = http.clone();
+            let dir = cfg.platform.data_dir.join("minute-history");
+            let report = cfg.platform.data_dir.join("momentum-backtest.txt");
+            let mut rx = rx.clone();
+            tokio::spawn(async move {
+                loop {
+                    run_momentum_test(&trader, http.as_ref(), &dir, &report).await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(24 * 3600)) => {}
+                        _ = rx.changed() => break,
+                    }
+                }
+            })
+        };
+        let trading = {
+            let trader = trader.clone();
+            let pipeline = system.pipeline.clone();
+            let path = path.clone();
+            let mut rx = rx.clone();
+            tokio::spawn(async move {
+                let mut every = tokio::time::interval(std::time::Duration::from_secs(
+                    trader.config().eval_secs,
+                ));
+                let mut n: u64 = 0;
+                loop {
+                    tokio::select! {
+                        _ = every.tick() => {}
+                        _ = rx.changed() => break,
+                    }
+                    trader.tick().await;
+                    let equity = pipeline.portfolio().await.map_or(0.0, |s| s.equity);
+                    pipeline.set_strategy_status(trader.status_json(equity));
+                    n += 1;
+                    if n.is_multiple_of(6) {
+                        if let Err(e) = save_json(&trader.snapshot(), &path) {
+                            tracing::warn!(error = %format!("{e:#}"), "could not save momentum.json");
+                        }
+                    }
+                }
+            })
+        };
+        (history, trading)
+    });
+
     // Continuous map learning: restore what was learned, then every 10 minutes check stories
     // whose outcome is due against prices, update link strengths (at most once a day) and
     // swap in the updated map. Saved to map_learning.json.
@@ -475,6 +545,14 @@ async fn run(path: &Path) -> anyhow::Result<()> {
     ops.await.context("ops task")??;
     let _ = saver.await;
     let _ = pending_saver.await;
+    if let Some((history, trading)) = momentum_tasks {
+        history.abort();
+        let _ = trading.await;
+    }
+    if let Some((trader, path)) = &momentum {
+        save_json(&trader.snapshot(), path)?;
+        tracing::info!(path = %path.display(), "saved the fast strategy's state");
+    }
     let _ = learner_task.await;
     save_learning(&system.reasoner, &learn_path)?;
     tracing::info!(path = %learn_path.display(), "saved map learning");
@@ -483,6 +561,60 @@ async fn run(path: &Path) -> anyhow::Result<()> {
     at_app::save_credibility(&system, &cred_path)?;
     tracing::info!(path = %cred_path.display(), "saved learned source weights");
     Ok(())
+}
+
+fn save_json<T: serde::Serialize>(value: &T, path: &Path) -> anyhow::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string(value)?)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Download/refresh minute history for every coin, seed the live bars, run the history test and
+/// set whether the strategy may open trades.
+async fn run_momentum_test(
+    trader: &at_platform::momentum_live::MomentumTrader,
+    http: &dyn at_core::HttpClient,
+    dir: &Path,
+    report: &Path,
+) {
+    use at_platform::momentum as m;
+    let cfg = trader.config().clone();
+    let now = chrono::Utc::now();
+    let mut data = std::collections::BTreeMap::new();
+    let mut errors = Vec::new();
+    for s in &cfg.symbols {
+        match m::refresh_history(http, &cfg, s, dir, now).await {
+            Ok(bars) if !bars.is_empty() => {
+                let keep = bars.len().saturating_sub(cfg.warmup_bars() * 2);
+                trader.seed_bars(&s.symbol, &bars[keep..]);
+                tracing::info!(symbol = %s.symbol, minutes = bars.len(), "fast strategy: minute history ready");
+                data.insert(s.symbol.clone(), bars);
+            }
+            Ok(_) => errors.push(format!("{}: no history returned", s.symbol)),
+            Err(e) => errors.push(format!("{}: {e:#}", s.symbol)),
+        }
+    }
+    for e in &errors {
+        tracing::warn!(error = %e, "fast strategy: history download failed");
+    }
+    if data.is_empty() {
+        let why = format!("history test could not run: {}", errors.join("; "));
+        trader.set_gate_error(why.clone());
+        let _ = std::fs::write(report, &why);
+        return;
+    }
+    let summary = m::backtest(&data, &trader.live_half_spreads(), &cfg);
+    trader.set_backtest(&summary, now);
+    let mut text = summary.text.clone();
+    if !errors.is_empty() {
+        text.push_str(&format!(
+            "\nNot tested (no history): {}\n",
+            errors.join("; ")
+        ));
+    }
+    let _ = std::fs::write(report, &text);
+    tracing::info!(verdict = %summary.verdict, "fast strategy: history test");
 }
 
 fn save_learning(reasoner: &at_reason::engine::ReasoningEngine, path: &Path) -> anyhow::Result<()> {

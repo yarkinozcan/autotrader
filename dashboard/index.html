@@ -100,6 +100,9 @@
   .ideas { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   .idea { font-size: 12px; background: var(--panel2); border-radius: 6px; padding: 2px 8px; }
   .idea.ok { box-shadow: inset 0 0 0 1px #2f6b4b; } .idea.no { opacity: .65; }
+  .stratstatus { margin: 0 0 10px; }
+  .stratstatus .ok { color: var(--up, #4cc38a); font-weight: 600; }
+  .stratstatus .paused { color: #ffd88a; font-weight: 600; }
   .learnbox { margin: 0; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); max-height: 360px; overflow: auto; }
   footer { color: var(--faint); font-size: 12px; text-align: center; padding: 10px; }
 </style>
@@ -142,6 +145,15 @@
   <section class="panel" id="pendingPanel" style="display:none">
     <h2>Waiting trades <span class="right muted">approved, not filled yet</span></h2>
     <div id="pending"></div>
+  </section>
+
+  <section class="panel" id="stratPanel" style="display:none">
+    <h2>Fast strategy · breakouts <span class="right muted" id="stratSub"></span></h2>
+    <div id="stratStatus" class="stratstatus"></div>
+    <div id="stratPos"></div>
+    <div id="stratTrades"></div>
+    <details style="margin-top:10px"><summary class="muted">History test (minute prices, with costs)</summary>
+      <pre id="stratTest" class="learnbox"></pre></details>
   </section>
 
   <section class="panel">
@@ -470,12 +482,38 @@ function showError(e) {
   st.lastElementChild.textContent = "Engine not reachable";
   st.title = String(e);
 }
+async function loadStrategy() {
+  const s = await get("/api/strategy");
+  $("stratPanel").style.display = s.enabled ? "" : "none";
+  if (!s.enabled) return;
+  $("stratSub").textContent = `${(s.symbols || []).join(", ")} · ${Math.round(100 * s.budget_fraction)}% of the money (${num(s.budget, 0)} TRY)`;
+  const pnl = (v) => `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${num(v, 0)} TRY</span>`;
+  $("stratStatus").innerHTML = (s.trading
+      ? `<span class="ok">Trading</span> · `
+      : `<span class="paused">Not opening new trades</span> · `) + esc(s.gate || "") +
+    `<div class="muted" style="margin-top:4px">Today ${pnl(s.today_pnl || 0)} in ${s.trades_today} trades · since start ${pnl(s.total_pnl || 0)} in ${s.trades_total} trades` +
+    (s.trades_total ? ` · ${Math.round(100 * s.win_rate)}% winners` : "") + `</div>`;
+  const ps = s.positions || [];
+  $("stratPos").innerHTML = ps.length ? `<table><thead><tr><th>Holding</th><th class="r">Bought at</th><th class="r">Now</th>
+      <th class="r">Sells below</th><th class="r">Result</th><th class="r">For</th></tr></thead><tbody>` +
+    ps.map((p) => `<tr><td class="sym">${esc(p.symbol)}</td><td class="r num">${num(p.entry)}</td><td class="r num">${num(p.now)}</td>
+      <td class="r num">${num(p.stop)}</td><td class="r num ${p.pnl_pct >= 0 ? "up" : "down"}">${(100 * p.pnl_pct).toFixed(2)}%</td>
+      <td class="r muted">${p.minutes} min</td></tr>`).join("") + "</tbody></table>"
+    : `<div class="muted">No open positions. It buys when a coin breaks above its recent high in an uptrend.</div>`;
+  const ts = s.recent || [];
+  $("stratTrades").innerHTML = ts.length ? `<table style="margin-top:10px"><thead><tr><th>Closed trade</th><th class="r">Bought</th><th class="r">Sold</th>
+      <th class="r">Result</th><th>Why sold</th><th>When</th></tr></thead><tbody>` +
+    ts.map((t) => `<tr><td class="sym">${esc(t.symbol)}</td><td class="r num">${num(t.entry_price)}</td><td class="r num">${num(t.exit_price)}</td>
+      <td class="r num ${t.pnl >= 0 ? "up" : "down"}">${t.pnl >= 0 ? "+" : ""}${num(t.pnl, 0)} TRY (${(100 * t.pct).toFixed(2)}%)</td>
+      <td class="muted" style="max-width:320px">${esc(t.reason)}</td><td class="muted">${esc(when(t.exit_at))}</td></tr>`).join("") + "</tbody></table>" : "";
+  $("stratTest").textContent = s.backtest || "Downloading minute history and running the test (a few minutes after a restart)…";
+}
 async function loadLearning() {
   const r = await get("/api/learning");
   $("learning").textContent = r.text || "Starting… the first report appears a few seconds after the engine starts.";
 }
 async function refresh() {
-  try { await Promise.all([loadSummary(), loadMarkets(), loadNews(), loadTrades(), loadPending(), loadLearning()]); }
+  try { await Promise.all([loadSummary(), loadMarkets(), loadNews(), loadTrades(), loadPending(), loadLearning(), loadStrategy()]); }
   catch (e) { showError(e); }
 }
 // Reload this window when a new dashboard version is installed (no engine restart needed).

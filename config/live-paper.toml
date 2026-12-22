@@ -951,3 +951,42 @@ enabled = false
 min_severity = "critical"
 url_env = "ALERT_WEBHOOK_URL"
 # bearer_token_env = "ALERT_WEBHOOK_TOKEN"
+
+# --- fast breakout strategy -----------------------------------------------------------------
+# Rule-based, no AI: buys a coin when a minute closes above its recent high in an uptrend, and
+# sells it with a trailing stop (a fall of trail_min..trail_max below its peak since buying,
+# depending on how jumpy the coin is). Each coin gets an equal slice of budget_fraction.
+# On start and daily it downloads BtcTurk minute history and re-runs a history test with these
+# rules and real costs (fee + slippage + half the live bid/ask gap, on every buy and sell);
+# with require_profitable_backtest it only opens trades while that test is profitable.
+# Report: data/live/momentum-backtest.txt and the dashboard. State: data/live/momentum.json
+[momentum]
+enabled = true
+budget_fraction = 0.15          # 15% of the money, 2.5% per coin
+lookback_minutes = 60           # breakout above the highest price of the last hour
+breakout_buffer = 0.001
+fast_minutes = 30               # uptrend: 30-min average above the 120-min average
+slow_minutes = 120
+atr_minutes = 14
+trail_atr_mult = 4.0
+trail_min = 0.012               # stop distance 1.2% .. 4% below the peak
+trail_max = 0.04
+max_hold_hours = 24
+cooldown_minutes = 30
+daily_loss_limit = 0.05         # stop new trades for the day after losing 5% of the budget
+eval_secs = 5
+backtest_days = 30
+fee_bps = 20.0                  # same as [execution.paper.fee_bps] crypto
+slippage_bps = 5.0              # same as [execution.paper] slippage_bps
+half_spread_bps = 10.0          # used until live bid/ask gaps are known
+require_profitable_backtest = true
+min_profit_factor = 1.1
+min_backtest_trades = 10
+symbols = [
+  { symbol = "BTCTRY",  pair = "BTCTRY" },
+  { symbol = "ETHTRY",  pair = "ETHTRY" },
+  { symbol = "SOLTRY",  pair = "SOLTRY" },
+  { symbol = "XRPTRY",  pair = "XRPTRY" },
+  { symbol = "AVAXTRY", pair = "AVAXTRY" },
+  { symbol = "FETTRY",  pair = "FETTRY" },
+]

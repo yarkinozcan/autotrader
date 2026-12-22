@@ -199,6 +199,7 @@ pub struct Pipeline {
     /// newer price arrives, for up to `PARK_MAX_MINUTES`.
     parked: Mutex<Vec<(Signal, Timestamp, Timestamp)>>,
     learning_report: Mutex<String>,
+    strategy_status: Mutex<serde_json::Value>,
 }
 
 /// How long an idea waits for a fresh price before it is dropped.
@@ -268,6 +269,7 @@ impl Pipeline {
             held: Mutex::new(Vec::new()),
             parked: Mutex::new(Vec::new()),
             learning_report: Mutex::new(String::new()),
+            strategy_status: Mutex::new(serde_json::json!({ "enabled": false })),
         };
         if pipeline.kill.is_active() {
             pipeline.set_risk_mode(TradingMode::Halted, "KILL file present at start-up");
@@ -686,6 +688,20 @@ impl Pipeline {
         }
     }
 
+    /// Latest status of the fast breakout strategy (for the dashboard).
+    pub fn set_strategy_status(&self, v: serde_json::Value) {
+        if let Ok(mut s) = self.strategy_status.lock() {
+            *s = v;
+        }
+    }
+
+    pub fn strategy_status(&self) -> serde_json::Value {
+        self.strategy_status
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
+    }
+
     pub fn learning_report(&self) -> String {
         self.learning_report
             .lock()
@@ -988,6 +1004,56 @@ impl Pipeline {
                     .inc("at_intents_total", &[("outcome", "submit_failed")]),
             }
         }
+    }
+
+    /// Current portfolio, as the executor reports it.
+    pub async fn portfolio(&self) -> Option<PortfolioSnapshot> {
+        self.fresh_snapshot(&[]).await
+    }
+
+    /// Orders from a rule-based strategy (e.g. the fast breakout strategy), which sizes its own
+    /// trades within its own budget. The order is journaled as an approved decision carrying the
+    /// strategy's reason, refused while trading is stopped, then executed and journaled like any
+    /// other order. Returns the execution report (None if refused or the broker call failed).
+    pub async fn submit_strategy_order(
+        &self,
+        strategy: &str,
+        reason: String,
+        intent: OrderIntent,
+    ) -> Option<ExecutionReport> {
+        let _serial = self.tick_lock.lock().await;
+        self.refresh_kill_switch().await;
+        if self.kill.is_active() {
+            tracing::info!(strategy, symbol = %intent.symbol, "strategy order not sent: trading is stopped");
+            return None;
+        }
+        let decision = RiskDecision {
+            id: intent.decision_id,
+            signal_id: None,
+            event_id: None,
+            at: self.clock.now(),
+            verdict: Verdict::Approved,
+            reasons: vec![format!("{strategy}: {reason}")],
+            checks: vec![CheckResult {
+                name: "strategy".into(),
+                passed: true,
+                detail: format!("{strategy} sized this order within its own budget"),
+            }],
+            intents: vec![intent.clone()],
+        };
+        if !self
+            .journal_msg(&PipelineMessage::RiskDecision(decision))
+            .await
+        {
+            return None;
+        }
+        let ids = [intent.id, intent.decision_id];
+        let report = self
+            .guard("executor.submit", &ids, self.executor.submit(intent))
+            .await?;
+        let mut st = TickStats::default();
+        self.record_report(report.clone(), None, &mut st).await;
+        Some(report)
     }
 
     /// Put trades that were still waiting when the engine last stopped back into execution,

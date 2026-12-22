@@ -430,6 +430,11 @@ pub(crate) async fn learning(State(AppState { pipeline: p, .. }): State<AppState
     axum::Json(serde_json::json!({ "text": p.learning_report() })).into_response()
 }
 
+/// The fast breakout strategy: positions, trades, history test.
+pub(crate) async fn strategy(State(AppState { pipeline: p, .. }): State<AppState>) -> Response {
+    axum::Json(p.strategy_status()).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

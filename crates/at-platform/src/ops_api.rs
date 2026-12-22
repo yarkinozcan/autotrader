@@ -93,6 +93,7 @@ pub fn router_with_token(pipeline: Arc<Pipeline>, token: Option<String>) -> Rout
         .route("/api/ui-version", get(crate::dashboard::ui_version))
         .route("/api/markets", get(crate::dashboard::markets))
         .route("/api/learning", get(crate::dashboard::learning))
+        .route("/api/strategy", get(crate::dashboard::strategy))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
     Router::new()
         .route("/health", get(health))

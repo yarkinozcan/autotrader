@@ -11,6 +11,8 @@ pub mod journal;
 pub mod killswitch;
 pub mod live;
 pub mod metrics;
+pub mod momentum;
+pub mod momentum_live;
 pub mod notify;
 pub mod ops_api;
 pub mod outcomes;

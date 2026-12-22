@@ -39,6 +39,9 @@ pub struct AppConfig {
     /// Price history, past episodes and patterns (off unless enabled).
     #[serde(default)]
     pub knowledge: crate::knowledge::KnowledgeConfig,
+    /// Fast breakout strategy (rule-based, real-time crypto prices).
+    #[serde(default)]
+    pub momentum: at_platform::momentum::MomentumConfig,
 }
 
 /// A position bought at the start of a replay so that bearish signals have something to act on.
@@ -92,6 +95,20 @@ impl AppConfig {
         self.execution.validate().context("[execution]")?;
         self.platform.validate().context("[platform]")?;
         self.knowledge.validate().context("[knowledge]")?;
+        self.momentum.validate().context("[momentum]")?;
+        if self.momentum.enabled {
+            let universe = AssetUniverse::from_config(&self.universe)?;
+            for m in &self.momentum.symbols {
+                let a = universe.get(&m.symbol).with_context(|| {
+                    format!("[momentum] symbol {} is not in [universe]", m.symbol)
+                })?;
+                anyhow::ensure!(
+                    a.tradeable,
+                    "[momentum] symbol {} is not tradeable",
+                    m.symbol
+                );
+            }
+        }
         anyhow::ensure!(
             (self.execution.starting_cash - self.execution.paper.starting_cash).abs() < 1e-9,
             "execution.starting_cash ({}) must equal execution.paper.starting_cash ({}) or reconciliation fails",
