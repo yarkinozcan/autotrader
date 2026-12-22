@@ -316,6 +316,8 @@ series = [
   { name = "KCHOL", yahoo = "KCHOL.IS" },
   { name = "US100", yahoo = "QQQ" },
   { name = "NVDA", yahoo = "NVDA" },
+  { name = "DBMF", yahoo = "DBMF" },   # managed-futures ETF (comparison only, not traded)
+  { name = "KMLM", yahoo = "KMLM" },   # managed-futures ETF (comparison only, not traded)
   { name = "MSFT", yahoo = "MSFT" },
   { name = "SMH", yahoo = "SMH" },
   { name = "XLE", yahoo = "XLE" },
