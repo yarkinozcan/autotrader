@@ -1,14 +1,64 @@
 # autotrader
 
 Event-driven trading system: it reads news, rumors and research; groups them into events with a
-verified state (rumor, developing, confirmed, debunked); asks Claude what the event means for a
-portfolio of BIST equities, TEFAS funds, gold, crypto and FX; and lets a deterministic risk engine
+verified state (rumor, developing, confirmed, debunked); asks a language model (by
+default a free local one, via Ollama) what the event means for a portfolio of BIST equities, US
+stocks and ETFs, gold, crypto and FX; and lets a deterministic risk engine
 decide what, if anything, to trade.
 
 **This build trades paper only.** There is no live broker adapter. The execution engine refuses
 any live adapter unless the config says `mode = "live"` *and* the environment sets
 `AUTOTRADER_LIVE_ACK=I_ACCEPT_REAL_MONEY_RISK`. Nothing here is investment advice, and nothing
 here shows that the strategy makes money. The replay harness exists so you can find out.
+
+## Current status (22 December 2026)
+
+A personal project. It runs as a Windows desktop app on the author's PC with play money and real
+web data.
+
+**Working**
+
+* News from RSS, Bluesky and Telegram, deduplicated into events with learned source trust.
+* Local AI analysis (Ollama `qwen3:14b`) over a sectored news-to-asset map that keeps learning
+  from measured price moves.
+* Deterministic risk engine, paper broker, restart-safe waiting trades, hash-chained journal.
+* Dashboard: balance, profit and loss, holdings, news, trades, map learning, fast strategy,
+  game mode and Stop trading.
+
+**Tested, and not shown to make money**
+
+* Scenario replay (synthetic prices): **-3.86%**, 5 approved ideas, 9 fills.
+* Fast breakout strategy, 30-day test on BtcTurk minute data: **-31.49%** after costs (412 trades;
+  holding the same coins: -17.81%). It therefore places no orders; it retests daily.
+
+**Known limits**
+
+* No live broker adapter. Real-money trading is not possible with this build.
+* BIST prices are about 15 minutes delayed and come from an unofficial Yahoo endpoint.
+* US stocks and ETFs need free Alpaca keys; X needs a paid or credit-based token.
+* No shorting, so bearish ideas on assets that are not held are not traded.
+* Some stories arrive when no fresh quote exists; the idea waits up to 30 minutes, then is dropped.
+
+**Ideas not started:** a long-history pattern study (2010 onwards, with a holdout period), a
+deposit-interest benchmark line on the dashboard, KAP as a source, all of BIST100.
+
+## Quick start (Windows)
+
+1. Install [Rust](https://rustup.rs) (with the Visual Studio C++ build tools it asks for) and
+   [Ollama](https://ollama.com), then run `ollama pull qwen3:14b`. The author uses a 16 GB GPU.
+2. Clone this repository into a folder named `autotrader`, inside a parent folder you keep:
+
+       git clone <this repository's URL> autotrader
+
+3. Copy the files in `autotrader\windows\` into that parent folder and double-click `install.bat`.
+   The first build takes several minutes.
+4. Open the **Autotrader** desktop icon (or http://127.0.0.1:9184/).
+
+Optional keys are set with `setx` as Windows environment variables (`ALPACA_KEY_ID`,
+`ALPACA_SECRET_KEY`, `TG_API_ID`, `TG_API_HASH`, `X_BEARER_TOKEN`). Never commit them, or
+anything in `data/`.
+
+The desktop app uses `config/live-paper.toml`.
 
 ## Layout
 
@@ -31,7 +81,7 @@ agent-facing build spec is `docs/IMPLEMENTATION_PLAN.md`.
 
 ```sh
 cargo build --release
-cargo test --workspace          # ~500 tests incl. property tests and the scenario acceptance test
+cargo test --workspace          # 567 tests at the last full run, incl. property tests and the scenario acceptance test
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
@@ -51,8 +101,8 @@ python3 scripts/gen_scenarios.py scenarios      # regenerates scenarios/*.{csv,j
 ./target/release/autotrader trace --journal data/replay/<run>.sqlite <uuid>
 ./target/release/autotrader verify-journal --journal data/replay/<run>.sqlite
 
-# Live paper trading (Ctrl-C to stop); ops API on 127.0.0.1:9184 (/health, /metrics, /trace/:id, POST /halt)
-ANTHROPIC_API_KEY=... ./target/release/autotrader run -c config/autotrader.toml
+# Live paper trading (Ctrl-C to stop); dashboard and ops API on 127.0.0.1:9184
+./target/release/autotrader run -c config/live-paper.toml
 
 # Kill switch: any running process halts at its next tick. Resuming requires a restart.
 ./target/release/autotrader halt --data-dir data --reason "manual stop"
@@ -63,8 +113,8 @@ ANTHROPIC_API_KEY=... ./target/release/autotrader run -c config/autotrader.toml
 then check the connection with `autotrader test-llm -c config/autotrader.toml`. Compare it with the
 keyword model on the scenarios with `autotrader replay -c config/replay-ollama.toml`.
 
-To use Claude instead of the offline rule-based model, set `[reasoning.llm] provider = "anthropic"`
-and export `ANTHROPIC_API_KEY`. The rule-based model is crude and exists for tests and offline runs.
+To use the paid Claude API instead, set `[reasoning.llm] provider = "anthropic"`
+and export `ANTHROPIC_API_KEY`. There is also an offline rule-based model; it is crude and exists for tests and offline runs.
 
 ## Before paper results mean anything
 
