@@ -426,6 +426,21 @@ async fn run(path: &Path) -> anyhow::Result<()> {
             }
         }
     }
+    // Dollar price history: the USDT/TRY rate every hour, the coin history once.
+    let research_task = cfg.research.crypto_history.then(|| {
+        let http = http.clone();
+        let dir = cfg.platform.data_dir.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
+            loop {
+                every.tick().await;
+                let now = chrono::Utc::now().timestamp();
+                if let Err(e) = at_app::research::update(http.as_ref(), &dir, now).await {
+                    tracing::warn!(error = %format!("{e:#}"), "could not update the price history");
+                }
+            }
+        })
+    });
     let learner_task = {
         let reasoner = system.reasoner.clone();
         let pipeline = system.pipeline.clone();
@@ -552,6 +567,9 @@ async fn run(path: &Path) -> anyhow::Result<()> {
     if let Some((trader, path)) = &momentum {
         save_json(&trader.snapshot(), path)?;
         tracing::info!(path = %path.display(), "saved the fast strategy's state");
+    }
+    if let Some(t) = research_task {
+        t.abort();
     }
     let _ = learner_task.await;
     save_learning(&system.reasoner, &learn_path)?;

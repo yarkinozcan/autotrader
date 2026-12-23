@@ -4,6 +4,7 @@
 pub mod config;
 pub mod knowledge;
 pub mod replay;
+pub mod research;
 pub mod wiring;
 
 pub use config::{AppConfig, ReplayConfig, SeedPosition};

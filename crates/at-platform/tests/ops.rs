@@ -440,3 +440,30 @@ async fn game_mode_button_pauses_the_ai_and_survives_restarts_until_turned_off()
     .await;
     assert_eq!(code, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn dashboard_shows_dollars_once_a_rate_is_known() {
+    let h = harness();
+    h.item("healthy");
+    h.pipeline.tick().await;
+    let app = router_with_token(h.pipeline.clone(), None);
+    let get = |path: &'static str| {
+        let app = app.clone();
+        async move { json(&call(&app, Method::GET, path, None, None).await.1) }
+    };
+    let lira = get("/api/summary").await;
+    let lira_trade = get("/api/trades").await[0]["price"].as_f64().unwrap();
+
+    let dir = h.pipeline.config().data_dir.join("history");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("USDTRY.csv"), "date,close\n2000-01-03,50.0\n").unwrap();
+
+    let usd = get("/api/summary").await;
+    assert_eq!(usd["base_currency"], "USD");
+    for field in ["equity", "cash", "invested"] {
+        let (a, b) = (lira[field].as_f64().unwrap(), usd[field].as_f64().unwrap());
+        assert!((a / 50.0 - b).abs() < 1e-6, "{field}: {a} -> {b}");
+    }
+    let trade = get("/api/trades").await[0]["price"].as_f64().unwrap();
+    assert!((lira_trade / 50.0 - trade).abs() < 1e-9);
+}

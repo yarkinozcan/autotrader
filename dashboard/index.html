@@ -187,9 +187,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = (u) => (typeof u === "string" && /^https?:\/\//i.test(u)) ? u : null;
 const money = (v, ccy = "TRY", dp = 0) => v == null ? "–" :
-  new Intl.NumberFormat("tr-TR", { style: "currency", currency: ccy, maximumFractionDigits: dp, minimumFractionDigits: dp }).format(v);
+  new Intl.NumberFormat(ccy === "USD" ? "en-US" : "tr-TR", { style: "currency", currency: ccy, maximumFractionDigits: dp, minimumFractionDigits: dp }).format(v);
 const num = (v, dp = 2) => v == null ? "–" :
-  new Intl.NumberFormat("tr-TR", { maximumFractionDigits: dp, minimumFractionDigits: Math.min(dp, 2) }).format(v);
+  new Intl.NumberFormat("en-US", { maximumFractionDigits: dp, minimumFractionDigits: Math.min(dp, 2) }).format(v);
 const pct = (v, dp = 2) => v == null ? "–" : (v > 0 ? "+" : "") + (v * 100).toFixed(dp) + "%";
 const signed = (v, ccy) => v == null ? "–" : (v > 0 ? "+" : "") + money(v, ccy);
 const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "muted";
@@ -211,7 +211,9 @@ const CLASS_NAMES = { crypto: "Crypto", gold: "Gold", bist_equity: "BIST stocks"
 const PALETTE = ["#6ea8fe", "#f0b429", "#2fbf71", "#c084fc", "#f472b6", "#22d3ee", "#fb923c", "#a3e635"];
 
 // ---------- summary ----------
-let base = "TRY";
+let base = "TRY", usdtry = null;
+// The fast strategy keeps its books in lira; show them in dollars when the rate is known.
+const strat = (v, dp = 0) => money(usdtry ? v / usdtry : v, usdtry ? "USD" : "TRY", dp);
 async function loadSummary() {
   const s = await get("/api/summary");
   const h = s.health || {};
@@ -236,6 +238,7 @@ async function loadSummary() {
     return;
   }
   base = s.base_currency || "TRY";
+  usdtry = s.usdtry || null;
   const cards = [
     `<div class="card big"><div class="label">Balance</div><div class="value num">${money(s.equity, base)}</div>
        <div class="sub muted">Cash ${money(s.cash, base)} · Invested ${money(s.invested, base)}</div></div>`,
@@ -257,8 +260,8 @@ async function loadSummary() {
       <th class="r">Avg. price</th><th class="r">Price</th><th class="r">Value</th><th>Weight</th>
       <th class="r">Unrealized P&amp;L</th></tr></thead><tbody>` + hs.map((x) => `<tr>
       <td><div class="sym">${esc(x.symbol)}</div><div class="name">${x.name !== x.symbol ? esc(x.name) : ""}</div></td>
-      <td class="r num">${num(x.quantity, 4)}</td><td class="r num">${num(x.avg_price)}</td>
-      <td class="r num">${num(x.price)}</td><td class="r num">${money(x.value, base)}</td>
+      <td class="r num">${num(x.quantity, 4)}</td><td class="r num">${num(x.avg_price, x.avg_price < 10 ? 4 : 2)}</td>
+      <td class="r num">${num(x.price, x.price < 10 ? 4 : 2)}</td><td class="r num">${money(x.value, base)}</td>
       <td><span class="bar"><i style="width:${Math.min(100, x.weight * 100).toFixed(1)}%"></i></span>
           <span class="num muted"> ${(x.weight * 100).toFixed(1)}%</span></td>
       <td class="r num ${cls(x.unrealized)}">${signed(x.unrealized, base)}<div class="name ${cls(x.unrealized)}">${pct(x.unrealized_pct)}</div></td>
@@ -451,7 +454,7 @@ async function loadTrades() {
     <th class="r">Quantity</th><th class="r">Price</th></tr></thead><tbody>` + ts.map((t) => `<tr>
     <td class="muted">${esc(new Date(t.at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }))}</td>
     <td class="sym">${esc(t.symbol)}</td><td class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "Buy" : "Sell"}</td>
-    <td class="r num">${num(t.quantity, 4)}</td><td class="r num">${num(t.price)}</td></tr>`).join("") + "</tbody></table>"
+    <td class="r num">${num(t.quantity, 4)}</td><td class="r num">${num(t.price, t.price < 10 ? 4 : 2)}</td></tr>`).join("") + "</tbody></table>"
     : '<div class="empty">No trades yet.</div>';
 }
 
@@ -486,8 +489,8 @@ async function loadStrategy() {
   const s = await get("/api/strategy");
   $("stratPanel").style.display = s.enabled ? "" : "none";
   if (!s.enabled) return;
-  $("stratSub").textContent = `${(s.symbols || []).join(", ")} · ${Math.round(100 * s.budget_fraction)}% of the money (${num(s.budget, 0)} TRY)`;
-  const pnl = (v) => `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${num(v, 0)} TRY</span>`;
+  $("stratSub").textContent = `${(s.symbols || []).join(", ")} · ${Math.round(100 * s.budget_fraction)}% of the money (${strat(s.budget)})`;
+  const pnl = (v) => `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${strat(v)}</span>`;
   $("stratStatus").innerHTML = (s.trading
       ? `<span class="ok">Trading</span> · `
       : `<span class="paused">Not opening new trades</span> · `) + esc(s.gate || "") +
@@ -496,15 +499,15 @@ async function loadStrategy() {
   const ps = s.positions || [];
   $("stratPos").innerHTML = ps.length ? `<table><thead><tr><th>Holding</th><th class="r">Bought at</th><th class="r">Now</th>
       <th class="r">Sells below</th><th class="r">Result</th><th class="r">For</th></tr></thead><tbody>` +
-    ps.map((p) => `<tr><td class="sym">${esc(p.symbol)}</td><td class="r num">${num(p.entry)}</td><td class="r num">${num(p.now)}</td>
-      <td class="r num">${num(p.stop)}</td><td class="r num ${p.pnl_pct >= 0 ? "up" : "down"}">${(100 * p.pnl_pct).toFixed(2)}%</td>
+    ps.map((p) => `<tr><td class="sym">${esc(p.symbol)}</td><td class="r num">${strat(p.entry, 4)}</td><td class="r num">${strat(p.now, 4)}</td>
+      <td class="r num">${strat(p.stop, 4)}</td><td class="r num ${p.pnl_pct >= 0 ? "up" : "down"}">${(100 * p.pnl_pct).toFixed(2)}%</td>
       <td class="r muted">${p.minutes} min</td></tr>`).join("") + "</tbody></table>"
     : `<div class="muted">No open positions. It buys when a coin breaks above its recent high in an uptrend.</div>`;
   const ts = s.recent || [];
   $("stratTrades").innerHTML = ts.length ? `<table style="margin-top:10px"><thead><tr><th>Closed trade</th><th class="r">Bought</th><th class="r">Sold</th>
       <th class="r">Result</th><th>Why sold</th><th>When</th></tr></thead><tbody>` +
-    ts.map((t) => `<tr><td class="sym">${esc(t.symbol)}</td><td class="r num">${num(t.entry_price)}</td><td class="r num">${num(t.exit_price)}</td>
-      <td class="r num ${t.pnl >= 0 ? "up" : "down"}">${t.pnl >= 0 ? "+" : ""}${num(t.pnl, 0)} TRY (${(100 * t.pct).toFixed(2)}%)</td>
+    ts.map((t) => `<tr><td class="sym">${esc(t.symbol)}</td><td class="r num">${strat(t.entry_price, 4)}</td><td class="r num">${strat(t.exit_price, 4)}</td>
+      <td class="r num ${t.pnl >= 0 ? "up" : "down"}">${t.pnl >= 0 ? "+" : ""}${strat(t.pnl)} (${(100 * t.pct).toFixed(2)}%)</td>
       <td class="muted" style="max-width:320px">${esc(t.reason)}</td><td class="muted">${esc(when(t.exit_at))}</td></tr>`).join("") + "</tbody></table>" : "";
   $("stratTest").textContent = s.backtest || "Downloading minute history and running the test (a few minutes after a restart)…";
 }

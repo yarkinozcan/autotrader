@@ -992,3 +992,7 @@ symbols = [
   { symbol = "AVAXTRY", pair = "AVAXTRY" },
   { symbol = "FETTRY",  pair = "FETTRY" },
 ]
+
+# A year of hourly prices for every BtcTurk lira coin, stored in dollars, for studying big rises.
+[research]
+crypto_history = true

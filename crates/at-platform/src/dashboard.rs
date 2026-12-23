@@ -3,7 +3,7 @@
 //! Everything comes from the journal and the in-memory market data, so the dashboard shows
 //! exactly what the engine recorded. Nothing here can place or change orders.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use at_core::MarketData;
 use axum::extract::{Query, State};
@@ -80,6 +80,108 @@ fn data(entry_payload: &Value) -> &Value {
     &entry_payload["data"]
 }
 
+/// Lira per dollar over time, so the dashboard can show everything in dollars. Hourly USDT/TRY
+/// from `<data_dir>/research/usdttry.csv` when present, otherwise the daily closes in
+/// `<data_dir>/history/USDTRY.csv`; the latest live quote is used for "now".
+pub(crate) struct Fx {
+    rates: BTreeMap<i64, f64>,
+    now: f64,
+}
+
+impl Fx {
+    /// `None` without any rate history: the dashboard then stays in lira.
+    pub(crate) fn load(p: &Pipeline) -> Option<Fx> {
+        let dir = &p.config().data_dir;
+        let mut rates = BTreeMap::new();
+        // Daily closes first, hourly rates override where both exist.
+        if let Ok(text) = std::fs::read_to_string(dir.join("history").join("USDTRY.csv")) {
+            for line in text.lines().skip(1) {
+                let mut f = line.split(',');
+                let day = f
+                    .next()
+                    .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+                let rate = f.next().and_then(|r| r.trim().parse::<f64>().ok());
+                if let (Some(day), Some(rate)) = (day, rate) {
+                    if let Some(t) = day.and_hms_opt(21, 0, 0) {
+                        rates.insert(t.and_utc().timestamp(), rate);
+                    }
+                }
+            }
+        }
+        if let Ok(text) = std::fs::read_to_string(dir.join("research").join("usdttry.csv")) {
+            for line in text.lines().skip(1) {
+                let f: Vec<&str> = line.split(',').collect();
+                let t = f.first().and_then(|t| t.parse::<i64>().ok());
+                let close = f.get(4).and_then(|c| c.trim().parse::<f64>().ok());
+                if let (Some(t), Some(close)) = (t, close) {
+                    rates.insert(t, close);
+                }
+            }
+        }
+        rates.retain(|_, r| r.is_finite() && *r > 0.0);
+        let latest = *rates.values().next_back()?;
+        let now = p
+            .market_data()
+            .quote("USDTRY")
+            .map(|q| q.last)
+            .filter(|r| r.is_finite() && *r > 0.0)
+            .unwrap_or(latest);
+        Some(Fx { rates, now })
+    }
+
+    fn at(&self, t: chrono::DateTime<chrono::Utc>) -> f64 {
+        self.rates
+            .range(..=t.timestamp())
+            .next_back()
+            .or_else(|| self.rates.iter().next())
+            .map_or(self.now, |(_, r)| *r)
+    }
+
+    fn at_value(&self, v: &Value) -> f64 {
+        v.as_str()
+            .and_then(|s| s.parse::<chrono::DateTime<chrono::Utc>>().ok())
+            .map_or(self.now, |t| self.at(t))
+    }
+}
+
+/// Average dollar cost per unit of each open lira-priced position: every buy converted at the
+/// rate of its own day.
+fn dollar_costs(p: &Pipeline, fx: &Fx) -> anyhow::Result<HashMap<String, f64>> {
+    let mut book: HashMap<String, (f64, f64)> = HashMap::new();
+    let mut fills = p.journal().tail(Some("fill"), 100_000)?;
+    fills.sort_by_key(|e| e.seq);
+    for e in &fills {
+        let f = data(&e.payload);
+        let (Some(sym), Some(qty), Some(price)) = (
+            f["symbol"].as_str(),
+            f["quantity"].as_f64(),
+            f["price"].as_f64(),
+        ) else {
+            continue;
+        };
+        let (held, cost) = book.entry(sym.to_string()).or_default();
+        if f["side"].as_str() == Some("buy") {
+            *held += qty;
+            *cost += qty * price / fx.at_value(&f["at"]);
+        } else if *held > 0.0 {
+            let kept = ((*held - qty) / *held).max(0.0);
+            *held *= kept;
+            *cost *= kept;
+        }
+    }
+    Ok(book
+        .into_iter()
+        .filter(|(_, (q, _))| *q > 0.0)
+        .map(|(s, (q, c))| (s, c / q))
+        .collect())
+}
+
+fn is_dollar_priced(assets: &[AssetInfo], symbol: &str) -> bool {
+    assets
+        .iter()
+        .any(|a| a.symbol == symbol && a.currency == "USD")
+}
+
 /// Balance, period P&L, holdings and 24-hour activity.
 pub(crate) async fn summary(State(AppState { pipeline: p, .. }): State<AppState>) -> Response {
     let waiting = p.pending().await.len();
@@ -117,7 +219,13 @@ fn build_summary(p: &Pipeline) -> anyhow::Result<Value> {
             "kill_reason": p.kill_switch().reason(),
         }));
     };
-    let equity = snap.equity;
+    let fx_hist = Fx::load(p);
+    let rate = fx_hist.as_ref().map_or(1.0, |f| f.now);
+    let costs = match &fx_hist {
+        Some(f) => dollar_costs(p, f)?,
+        None => HashMap::new(),
+    };
+    let equity = snap.equity / rate;
     let mut holdings = Vec::new();
     let mut invested = 0.0;
     for pos in &snap.positions {
@@ -128,14 +236,26 @@ fn build_summary(p: &Pipeline) -> anyhow::Result<Value> {
         } else {
             1.0
         };
-        let cost = pos.quantity * pos.avg_price * fx;
-        let unrealized = pos.market_value - cost;
-        invested += pos.market_value;
+        let value = pos.market_value / rate;
+        // Shown in dollars when a rate is known. Dollar-quoted assets need no conversion.
+        let (avg_price, price) = if fx_hist.is_none() || is_dollar_priced(assets, &pos.symbol) {
+            (pos.avg_price, pos.market_price)
+        } else {
+            let avg = costs.get(&pos.symbol).copied();
+            (avg.unwrap_or(pos.avg_price / rate), pos.market_price / rate)
+        };
+        let cost = if fx_hist.is_none() {
+            pos.quantity * avg_price * fx
+        } else {
+            pos.quantity * avg_price
+        };
+        let unrealized = value - cost;
+        invested += value;
         holdings.push(json!({
             "symbol": pos.symbol, "name": name, "class": class,
-            "quantity": pos.quantity, "avg_price": pos.avg_price, "price": pos.market_price,
-            "value": pos.market_value,
-            "weight": if equity > 0.0 { pos.market_value / equity } else { 0.0 },
+            "quantity": pos.quantity, "avg_price": avg_price, "price": price,
+            "value": value,
+            "weight": if equity > 0.0 { value / equity } else { 0.0 },
             "unrealized": unrealized,
             "unrealized_pct": if cost.abs() > 0.0 { unrealized / cost.abs() } else { 0.0 },
         }));
@@ -160,6 +280,7 @@ fn build_summary(p: &Pipeline) -> anyhow::Result<Value> {
             None => chrono::DateTime::<chrono::Utc>::MIN_UTC,
         };
         if let Some((at, base, partial)) = p.journal().equity_at(from)? {
+            let base = base / fx_hist.as_ref().map_or(1.0, |f| f.at(at));
             let change = equity - base;
             pnl.push(json!({
                 "label": label, "since": at, "start_equity": base, "change": change,
@@ -178,9 +299,10 @@ fn build_summary(p: &Pipeline) -> anyhow::Result<Value> {
         "kill_reason": p.kill_switch().reason(),
         "has_portfolio": true,
         "snapshot_at": snap.at,
-        "base_currency": snap.base_currency,
+        "base_currency": if fx_hist.is_some() { "USD".to_string() } else { snap.base_currency.to_string() },
+        "usdtry": fx_hist.as_ref().map(|f| f.now),
         "equity": equity,
-        "cash": snap.cash,
+        "cash": snap.cash / rate,
         "invested": invested,
         "open_orders": snap.open_orders,
         "pnl": pnl,
@@ -215,10 +337,14 @@ pub(crate) async fn equity(
             return (StatusCode::BAD_REQUEST, format!("unknown range {other:?}")).into_response()
         }
     };
+    let fx = Fx::load(&p);
     match p.journal().equity_series(since, bucket) {
         Ok(rows) => Json(
             rows.into_iter()
-                .map(|(at, equity, cash)| json!({"at": at, "equity": equity, "cash": cash}))
+                .map(|(at, equity, cash)| {
+                    let r = fx.as_ref().map_or(1.0, |f| f.at(at));
+                    json!({"at": at, "equity": equity / r, "cash": cash / r})
+                })
                 .collect::<Vec<_>>(),
         )
         .into_response(),
@@ -331,23 +457,34 @@ pub(crate) async fn pending(State(AppState { pipeline: p, .. }): State<AppState>
         }
     }
     let assets = p.dashboard_assets();
+    let fx = Fx::load(&p);
     let rows: Vec<Value> = pending
         .iter()
         .map(|x| {
             let i = &x.intent;
+            let lira = fx.as_ref().filter(|_| !is_dollar_priced(assets, &i.symbol));
+            let r = lira.map_or(1.0, |f| f.now);
+            let currency = if lira.is_some() {
+                Some("USD".to_string())
+            } else {
+                assets
+                    .iter()
+                    .find(|a| a.symbol == i.symbol)
+                    .map(|a| a.currency.clone())
+            };
             json!({
                 "intent_id": i.id,
                 "symbol": i.symbol,
                 "name": assets.iter().find(|a| a.symbol == i.symbol).map(|a| a.name.clone()),
-                "currency": assets.iter().find(|a| a.symbol == i.symbol).map(|a| a.currency.clone()),
+                "currency": currency,
                 "side": i.side,
                 "kind": i.kind,
                 "quantity": i.quantity,
                 "filled_qty": x.filled_qty,
                 "stage": x.stage,
                 "release_at": x.release_at,
-                "reference_price": i.reference_price,
-                "limit_price": i.limit_price,
+                "reference_price": i.reference_price / r,
+                "limit_price": i.limit_price.map(|v| v / r),
                 "expires_at": i.expires_at,
                 "created_at": i.created_at,
                 "event_title": i.event_id.and_then(|e| titles.get(&e.to_string()).cloned()),
@@ -363,15 +500,24 @@ pub(crate) async fn trades(
     Query(q): Query<LimitQuery>,
 ) -> Response {
     let limit = q.limit.unwrap_or(50).clamp(1, 500);
+    let fx = Fx::load(&p);
+    let assets = p.dashboard_assets();
     match p.journal().tail(Some("fill"), limit) {
         Ok(rows) => Json(
             rows.iter()
                 .rev()
                 .map(|e| {
                     let f = data(&e.payload);
+                    let dollar = is_dollar_priced(assets, f["symbol"].as_str().unwrap_or(""));
+                    let r = match &fx {
+                        Some(x) if !dollar => x.at_value(&f["at"]),
+                        _ => 1.0,
+                    };
                     json!({
                         "at": f["at"], "symbol": f["symbol"], "side": f["side"],
-                        "quantity": f["quantity"], "price": f["price"], "fee": f["fee"],
+                        "quantity": f["quantity"],
+                        "price": f["price"].as_f64().map(|v| v / r),
+                        "fee": f["fee"].as_f64().map(|v| v / r),
                         "event_id": f["event_id"],
                     })
                 })
@@ -396,23 +542,29 @@ pub(crate) async fn markets(
     let now = p.clock().now();
     let hours = q.hours.unwrap_or(24).clamp(1, 24 * 14);
     let md = p.market_data();
+    let fx = Fx::load(&p);
     let mut rows = Vec::new();
     for a in p.dashboard_assets().iter() {
         let quote = md.quote(&a.symbol);
         let bars = md.bars(&a.symbol, now - Duration::hours(hours), now);
         // At most ~240 points per sparkline.
         let step = (bars.len() / 240).max(1);
+        // Lira prices become dollar prices. The USDTRY tile keeps showing the exchange rate.
+        let fx = fx
+            .as_ref()
+            .filter(|_| a.currency == "TRY" && a.symbol != "USDTRY");
+        let at = |t: chrono::DateTime<chrono::Utc>| fx.map_or(1.0, |f| f.at(t));
         let points: Vec<Value> = bars
             .iter()
             .enumerate()
             .filter(|(i, _)| i % step == 0 || *i + 1 == bars.len())
-            .map(|(_, b)| json!([b.start, b.close]))
+            .map(|(_, b)| json!([b.start, b.close / at(b.start)]))
             .collect();
-        let first = bars.first().map(|b| b.open);
-        let last = quote.as_ref().map(|q| q.last);
+        let first = bars.first().map(|b| b.open / at(b.start));
+        let last = quote.as_ref().map(|q| q.last / fx.map_or(1.0, |f| f.now));
         rows.push(json!({
             "symbol": a.symbol, "name": a.name, "class": a.class, "venue": a.venue,
-            "currency": a.currency,
+            "currency": if fx.is_some() { "USD" } else { a.currency.as_str() },
             "price": last,
             "quote_at": quote.as_ref().map(|q| q.at),
             "change_pct": match (first, last) {

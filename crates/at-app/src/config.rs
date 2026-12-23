@@ -42,6 +42,8 @@ pub struct AppConfig {
     /// Fast breakout strategy (rule-based, real-time crypto prices).
     #[serde(default)]
     pub momentum: at_platform::momentum::MomentumConfig,
+    #[serde(default)]
+    pub research: crate::research::ResearchConfig,
 }
 
 /// A position bought at the start of a replay so that bearish signals have something to act on.
