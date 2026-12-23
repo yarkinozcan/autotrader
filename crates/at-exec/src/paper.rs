@@ -364,6 +364,7 @@ impl BrokerAdapter for PaperBroker {
             Venue::GoldSpot,
             Venue::CmeGlobex,
             Venue::Fx,
+            Venue::UsEquity,
         ]
     }
 
@@ -452,6 +453,23 @@ impl BrokerAdapter for PaperBroker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn serves_every_venue_an_asset_can_trade_on() {
+        // A venue missing here makes the engine reject every order for it.
+        for v in [
+            Venue::Bist,
+            Venue::Tefas,
+            Venue::Crypto,
+            Venue::GoldSpot,
+            Venue::CmeGlobex,
+            Venue::Fx,
+            Venue::UsEquity,
+        ] {
+            let broker = setup(cfg()).broker;
+            assert!(broker.venues().contains(&v), "{v:?}");
+        }
+    }
+
     use super::*;
     use crate::calendar::StandardCalendar;
     use crate::config::CalendarConfig;
