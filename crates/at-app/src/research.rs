@@ -28,9 +28,19 @@ pub struct ResearchConfig {
 /// hour (unix seconds) -> open, high, low, close, volume in coins
 type Hours = BTreeMap<i64, [f64; 5]>;
 
+/// Waits after "too many requests" before trying the same address again, in seconds.
+const BACKOFF: [u64; 4] = [30, 60, 120, 240];
+
 async fn get_json(http: &dyn HttpClient, url: &str) -> anyhow::Result<Value> {
     let headers = vec![("User-Agent".to_string(), "Mozilla/5.0".to_string())];
-    let resp = http.get(url, &headers).await?;
+    let mut resp = http.get(url, &headers).await?;
+    for wait in BACKOFF {
+        if resp.status != 429 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        resp = http.get(url, &headers).await?;
+    }
     anyhow::ensure!(resp.status == 200, "HTTP {}", resp.status);
     Ok(serde_json::from_str(&resp.body)?)
 }
@@ -79,7 +89,7 @@ async fn download(http: &dyn HttpClient, pair: &str, from: i64, to: i64) -> anyh
         let url = format!("{KLINES}?symbol={pair}&resolution=60&from={a}&to={b}");
         out.extend(parse_hours(&get_json(http, &url).await?)?);
         a = b;
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
     }
     Ok(out)
 }
